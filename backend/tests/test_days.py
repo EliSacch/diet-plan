@@ -1,12 +1,13 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.custom_option import CustomOption
-from app.models.day import DailyChoice
+from app.models.day import DayOverride
 from app.models.diet import DietOption, DietPlan
 from app.models.user import User
 from tests.test_diet_plans import replacement_document, sample_document, sign_in
@@ -33,15 +34,14 @@ def _choice(
     name: str = "Pasta",
     amount: float | None = 80,
     unit: str | None = "g",
-) -> DailyChoice:
-    return DailyChoice(
+) -> DayOverride:
+    return DayOverride(
         user_id=user_id,
         date=target_date,
         meal=meal,
         category=category,
-        name=name,
-        amount=amount,
-        unit=unit,
+        choices=[{"name": name, "amount": amount, "unit": unit}],
+        updated_at=datetime.now(UTC),
     )
 
 
@@ -57,9 +57,9 @@ def test_a_user_can_store_choices_across_multiple_dates(database: Session) -> No
     database.commit()
 
     dates = database.scalars(
-        select(DailyChoice.date)
-        .where(DailyChoice.user_id == ada.id)
-        .order_by(DailyChoice.date)
+        select(DayOverride.date)
+        .where(DayOverride.user_id == ada.id)
+        .order_by(DayOverride.date)
     ).all()
     assert dates == [MONDAY, TUESDAY, NEXT_MONDAY]
 
@@ -70,7 +70,7 @@ def test_two_users_can_plan_the_same_date_and_slot(database: Session) -> None:
     database.add_all([_choice(ada.id), _choice(grace.id)])
     database.commit()
 
-    assert len(database.scalars(select(DailyChoice)).all()) == 2
+    assert len(database.scalars(select(DayOverride)).all()) == 2
 
 
 def test_choices_store_the_copied_values(database: Session) -> None:
@@ -91,33 +91,29 @@ def test_choices_store_the_copied_values(database: Session) -> None:
     database.commit()
 
     rows = database.execute(
-        select(
-            DailyChoice.meal,
-            DailyChoice.category,
-            DailyChoice.name,
-            DailyChoice.amount,
-            DailyChoice.unit,
-        ).order_by(DailyChoice.id)
+        select(DayOverride.meal, DayOverride.category, DayOverride.choices).order_by(
+            DayOverride.id
+        )
     ).all()
     assert [tuple(row) for row in rows] == [
-        ("Pranzo", "Primi", "Pasta", 80, "g"),
-        ("Colazione", "Contorni", "Insalata mista", None, None),
+        ("Pranzo", "Primi", [{"name": "Pasta", "amount": 80, "unit": "g"}]),
+        (
+            "Colazione",
+            "Contorni",
+            [{"name": "Insalata mista", "amount": None, "unit": None}],
+        ),
     ]
 
 
-def test_a_day_can_store_multiple_choices_for_the_same_slot(
-    database: Session,
-) -> None:
+def test_a_date_has_one_row_per_meal_and_category(database: Session) -> None:
     ada = _user(database)
-    database.add_all([_choice(ada.id), _choice(ada.id, name="Riso", amount=70)])
+    database.add(_choice(ada.id))
     database.commit()
 
-    rows = database.scalars(
-        select(DailyChoice.name)
-        .where(DailyChoice.user_id == ada.id)
-        .order_by(DailyChoice.id)
-    ).all()
-    assert rows == ["Pasta", "Riso"]
+    database.add(_choice(ada.id, name="Riso", amount=70))
+    with pytest.raises(IntegrityError):
+        database.commit()
+    database.rollback()
 
 
 def _options_url(target_date: date | str = MONDAY) -> str:
@@ -525,7 +521,7 @@ def test_saving_a_day_again_replaces_only_that_days_choices(
     assert saved.status_code == 200
     assert client.get(_day_url(MONDAY)).json()["choices"] == [PASTA]
     assert client.get(_day_url(TUESDAY)).json()["choices"] == [FISH]
-    assert len(database.scalars(select(DailyChoice)).all()) == 2
+    assert len(database.scalars(select(DayOverride)).all()) == 2
 
 
 def test_clearing_a_day_deletes_its_choices(
@@ -538,7 +534,7 @@ def test_clearing_a_day_deletes_its_choices(
 
     assert cleared.status_code == 200
     assert cleared.json() == {"date": "2026-11-16", "choices": []}
-    assert database.scalars(select(DailyChoice)).all() == []
+    assert database.scalars(select(DayOverride)).all() == []
 
 
 def test_another_users_day_stays_private(client: TestClient, database: Session) -> None:
@@ -551,9 +547,9 @@ def test_another_users_day_stays_private(client: TestClient, database: Session) 
     assert client.put(_day_url(MONDAY), json={"choices": [PASTA]}).status_code == 200
 
     grace_choices = database.scalars(
-        select(DailyChoice.name).where(DailyChoice.user_id == grace.id)
+        select(DayOverride.choices).where(DayOverride.user_id == grace.id)
     ).all()
-    assert grace_choices == ["Riso"]
+    assert grace_choices == [[{"name": "Riso", "amount": 70, "unit": "g"}]]
 
 
 def test_reloading_a_day_returns_the_copied_amount(
@@ -708,7 +704,9 @@ def test_an_empty_day_can_be_saved_without_an_active_plan(client: TestClient) ->
     assert response.json() == {"date": "2026-11-17", "choices": []}
 
 
-def test_two_choices_for_the_same_slot_are_saved(client: TestClient) -> None:
+def test_two_choices_for_the_same_slot_are_saved(
+    client: TestClient, database: Session
+) -> None:
     _signed_in_with_plan(client)
     riso = {**PASTA, "name": "Riso", "amount": 70}
 
@@ -716,6 +714,10 @@ def test_two_choices_for_the_same_slot_are_saved(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["choices"] == [PASTA, riso]
+    assert client.get(_day_url(MONDAY)).json() == response.json()
+    row = database.scalars(select(DayOverride)).one()
+    assert (row.meal, row.category) == ("Pranzo", "Primi")
+    assert [choice["name"] for choice in row.choices] == ["Pasta", "Riso"]
 
 
 def test_the_same_choice_twice_is_rejected(client: TestClient) -> None:
