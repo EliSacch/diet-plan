@@ -134,6 +134,7 @@ def _with_empty_extras(plan_day: object) -> dict[str, object]:
                     "current": [],
                     "choices": [],
                     "overridden": False,
+                    "needs_review": False,
                     "multi_select": False,
                 }
                 for category in meal["categories"]

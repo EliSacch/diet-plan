@@ -17,7 +17,8 @@ def read_weekly_plan(weekday: Weekday, user: CurrentUser, db: DbSession) -> DayO
     """Return the weekly plan for a weekday, with the options it can pick from.
 
     The response has the same shape as the options of a date. choices are the ones
-    now in the weekly plan, and overridden is always false.
+    now in the weekly plan, and overridden is always false. needs_review is true when
+    a choice is not offered any more and was saved before the diet was uploaded.
 
     Without an active plan or when the plan has no entry for that weekday, this
     returns 404 with code NOT_FOUND.

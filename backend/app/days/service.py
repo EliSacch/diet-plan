@@ -7,14 +7,19 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.days.slots import (
+    SavedChoices,
     Slot,
+    add_dropped_categories,
     build_options,
+    no_plan_day_error,
     not_in_plan_error,
+    offered_values,
     option_values,
-    plan_day_for,
     plan_slots,
+    slots_in,
     wait_for_other_saves,
 )
+from app.diet.service import active_plan_day
 from app.models.day import DayOverride
 from app.schemas.day import (
     Day,
@@ -28,21 +33,39 @@ from app.weekly_plan.service import weekly_choices
 
 
 def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
-    plan_day = plan_day_for(db, user_id, target_date.weekday())
-
-    saved_by_slot = {
-        (saved.meal, saved.category): [
-            OptionValues.model_validate(choice) for choice in saved.choices
-        ]
+    active = active_plan_day(db, user_id, target_date.weekday())
+    overrides = {
+        (saved.meal, saved.category): SavedChoices.from_row(saved)
         for saved in _day_overrides(db, user_id, target_date)
     }
-
     # A saved category wins over the weekly plan, even when it was cleared.
-    choices_by_slot = {
+    saved_by_slot = {
         **weekly_choices(db, user_id, target_date.weekday(), on=target_date),
-        **saved_by_slot,
+        **overrides,
     }
-    return build_options(db, user_id, plan_day, choices_by_slot, set(saved_by_slot))
+
+    plan_day = active.plan_day
+    before_upload = _is_before_upload(target_date, active.uploaded_at)
+    if before_upload:
+        # Keep showing what the date had, even if the current diet dropped it.
+        plan_day = add_dropped_categories(
+            plan_day,
+            [
+                slot
+                for slot, saved in saved_by_slot.items()
+                if saved.choices or slot in overrides
+            ],
+        )
+    if plan_day is None:
+        raise no_plan_day_error()
+    return build_options(
+        db,
+        user_id,
+        plan_day,
+        saved_by_slot,
+        overridden=set(overrides),
+        uploaded_at=None if before_upload else active.uploaded_at,
+    )
 
 
 def get_day(db: Session, user_id: int, target_date: date) -> Day:
@@ -113,8 +136,14 @@ def save_day_slot(
     category: str,
     choices: list[SlotChoice] | None,
 ) -> DaySlot:
+    slot = (meal, category)
     try:
         wait_for_other_saves(db, user_id)
+        try:
+            active = active_plan_day(db, user_id, target_date.weekday())
+        except AppError:
+            raise not_in_plan_error() from None
+        before_upload = _is_before_upload(target_date, active.uploaded_at)
         saved = db.scalar(
             select(DayOverride).where(
                 DayOverride.user_id == user_id,
@@ -123,18 +152,31 @@ def save_day_slot(
                 DayOverride.category == category,
             )
         )
-        if saved is None and (meal, category) not in plan_slots(
-            db, user_id, target_date.weekday()
+        weekly = weekly_choices(db, user_id, target_date.weekday(), on=target_date).get(
+            slot
+        )
+        default = weekly.choices if weekly is not None else []
+        shown_before_upload = before_upload and bool(default)
+        if (
+            saved is None
+            and slot not in slots_in(active.plan_day)
+            and not shown_before_upload
         ):
             raise not_in_plan_error()
 
-        default = weekly_choices(
-            db, user_id, target_date.weekday(), on=target_date
-        ).get((meal, category), [])
         values = [choice.model_dump() for choice in choices or []]
         picked = [OptionValues.model_validate(value) for value in values]
         # Choices equal to the weekly plan aren't saved, so the date keeps following it.
-        overridden = choices is not None and not _same_choices(picked, default)
+        # The exception is a weekly choice to review: saving it confirms it for this
+        # date, which only a row of its own can record.
+        follows_weekly_plan = _same_choices(picked, default) and not (
+            weekly is not None
+            and not before_upload
+            and weekly.needs_review(
+                offered_values(db, user_id, active.plan_day, slot), active.uploaded_at
+            )
+        )
+        overridden = choices is not None and not follows_weekly_plan
         if not overridden:
             if saved is not None:
                 db.delete(saved)
@@ -162,6 +204,11 @@ def save_day_slot(
         choices=picked if overridden else default,
         overridden=overridden,
     )
+
+
+def _is_before_upload(target_date: date, uploaded_at: datetime) -> bool:
+    # The day of the upload already follows the new diet.
+    return target_date < uploaded_at.date()
 
 
 def _same_choices(first: list[OptionValues], second: list[OptionValues]) -> bool:

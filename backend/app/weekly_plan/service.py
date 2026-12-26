@@ -5,29 +5,40 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.days.slots import (
+    SavedChoices,
     Slot,
     build_options,
+    no_plan_day_error,
     not_in_plan_error,
-    plan_day_for,
     plan_slots,
     wait_for_other_saves,
 )
+from app.diet.service import active_plan_day
 from app.models.day import WeeklyDefault
 from app.schemas.day import DayOptions, OptionValues
 from app.schemas.weekly_plan import WeeklySlot, WeeklySlotInput
 
 
 def get_weekly_options(db: Session, user_id: int, weekday: int) -> DayOptions:
-    plan_day = plan_day_for(db, user_id, weekday)
+    active = active_plan_day(db, user_id, weekday)
+    if active.plan_day is None:
+        raise no_plan_day_error()
     # Not compared with the server's date: a user ahead of UTC can have saved with
     # tomorrow's date, and must see that choice now.
-    choices_by_slot = weekly_choices(db, user_id, weekday)
-    return build_options(db, user_id, plan_day, choices_by_slot, overridden=set())
+    saved_by_slot = weekly_choices(db, user_id, weekday)
+    return build_options(
+        db,
+        user_id,
+        active.plan_day,
+        saved_by_slot,
+        overridden=set(),
+        uploaded_at=active.uploaded_at,
+    )
 
 
 def weekly_choices(
     db: Session, user_id: int, weekday: int, on: date | None = None
-) -> dict[Slot, list[OptionValues]]:
+) -> dict[Slot, SavedChoices]:
     """Read the weekly plan in effect on a date, or the latest one without a date."""
     latest = (
         select(
@@ -52,11 +63,10 @@ def weekly_choices(
             ),
         )
         .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
+        .order_by(WeeklyDefault.id)
     )
     return {
-        (default.meal, default.category): [
-            OptionValues.model_validate(choice) for choice in default.choices
-        ]
+        (default.meal, default.category): SavedChoices.from_row(default)
         for default in defaults
     }
 

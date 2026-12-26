@@ -18,7 +18,9 @@ def read_day_options(
     """Return the options a day can pick from, grouped by meal and category.
 
     The meals and categories come from the weekday of the active diet plan
-    matching target_date. Each category lists:
+    matching target_date. A date before the diet was uploaded also keeps the
+    categories it had choices for, with no options if the diet dropped them. Each
+    category lists:
 
     - options: the diet plan options.
     - custom_options: the user's custom options for that meal and category.
@@ -28,9 +30,13 @@ def read_day_options(
       no choices when the category was cleared.
     - current: the choices that match neither options nor custom_options, for
       example after an amount was edited. Otherwise empty.
+    - needs_review: whether current has choices saved before the diet was uploaded.
+      It is false for dates before the upload, and after the category is saved.
     - multi_select: whether the category allows more than one choice.
 
-    Without an active plan or when the plan has no entry for that weekday, this
+    day is empty when only a previous diet had that weekday.
+
+    Without an active plan or when there is nothing to show for that weekday, this
     returns 404 with code NOT_FOUND.
     """
     return get_day_options(db, user.id, target_date)
@@ -82,9 +88,11 @@ def put_day_slot(
 
     Choices equal to the weekly plan, in any order, are not saved as a change for
     this date, so overridden is false and the date keeps following the weekly plan.
+    If the weekly choices need review, saving them confirms them for this date, so
+    they are saved as a change.
 
     The meal and category must exist for that weekday in the active diet plan, or
-    already be saved for this date. As when saving a whole day, the name, amount
+    already be shown for this date. As when saving a whole day, the name, amount
     and unit of each choice are free and are copied. Any other meal and category,
     the same choice twice, or a missing choices field return 422 with code
     VALIDATION_ERROR.

@@ -98,6 +98,7 @@ class DayOptionsCategory(BaseModel):
     current: list[OptionValues]
     choices: list[OptionValues]
     overridden: bool
+    needs_review: bool
     multi_select: bool
 
 
