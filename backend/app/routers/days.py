@@ -3,8 +3,8 @@ from datetime import date
 from fastapi import APIRouter
 
 from app.auth.deps import CurrentUser, DbSession
-from app.days.service import get_day, get_day_options, save_day
-from app.schemas.day import Day, DayInput, DayOptions
+from app.days.service import get_day, get_day_options, save_day, save_day_slot
+from app.schemas.day import Day, DayInput, DayOptions, DaySlot, DaySlotInput
 
 router = APIRouter(prefix="/api", tags=["days"])
 
@@ -24,6 +24,9 @@ def read_day_options(
     - custom_options: the user's custom options for that meal and category.
     - current: the choices saved for this date that match neither list, for
       example after an amount was edited. Otherwise empty.
+    - choices: everything saved for this date, in the order it was picked.
+    - overridden: whether the category was saved for this date. It is true with
+      no choices when the category was cleared.
     - multi_select: whether the category allows more than one choice.
 
     Without an active plan or when the plan has no entry for that weekday, this
@@ -61,3 +64,27 @@ def put_day(
     422 with code VALIDATION_ERROR.
     """
     return save_day(db, user.id, target_date, day.choices)
+
+
+@router.put("/days/{target_date}/slot", response_model=DaySlot)
+def put_day_slot(
+    target_date: date,
+    slot: DaySlotInput,
+    user: CurrentUser,
+    db: DbSession,
+) -> DaySlot:
+    """Save one meal and category of a day, leaving the others as they are.
+
+    - A list of choices replaces the ones saved for that meal and category.
+    - An empty list clears the category for this date.
+    - null removes what was saved for this date.
+
+    The meal and category must exist for that weekday in the active diet plan, or
+    already be saved for this date. As when saving a whole day, the name, amount
+    and unit of each choice are free and are copied. Any other meal and category,
+    the same choice twice, or a missing choices field return 422 with code
+    VALIDATION_ERROR.
+    """
+    return save_day_slot(
+        db, user.id, target_date, slot.meal, slot.category, slot.choices
+    )

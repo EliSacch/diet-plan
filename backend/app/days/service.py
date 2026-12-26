@@ -18,7 +18,9 @@ from app.schemas.day import (
     DayOptions,
     DayOptionsCategory,
     DayOptionsMeal,
+    DaySlot,
     OptionValues,
+    SlotChoice,
 )
 from app.schemas.diet_plan import PlanDay, PlanOption
 
@@ -59,10 +61,9 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
             offered = {_option_values(option) for option in category.options} | {
                 _option_values(option) for option in custom_options
             }
+            choices = saved_by_slot.get(slot, [])
             current = [
-                choice
-                for choice in saved_by_slot.get(slot, [])
-                if _option_values(choice) not in offered
+                choice for choice in choices if _option_values(choice) not in offered
             ]
             categories.append(
                 DayOptionsCategory(
@@ -70,6 +71,8 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
                     options=category.options,
                     custom_options=custom_options,
                     current=current,
+                    choices=choices,
+                    overridden=slot in saved_by_slot,
                     multi_select=category.category in multi_select,
                 )
             )
@@ -95,11 +98,7 @@ def save_day(
     choices: list[DayChoice],
 ) -> Day:
     try:
-        # Saves for one user wait for each other. Otherwise two saves of the same day
-        # could both insert a category and break the unique constraint.
-        db.execute(
-            select(User.id).where(User.id == user_id).with_for_update(key_share=True)
-        )
+        _wait_for_other_saves(db, user_id)
         allowed = _plan_slots(db, user_id, target_date) | _saved_slots(
             db, user_id, target_date
         )
@@ -139,6 +138,74 @@ def save_day(
         db.rollback()
         raise
     return get_day(db, user_id, target_date)
+
+
+def save_day_slot(
+    db: Session,
+    user_id: int,
+    target_date: date,
+    meal: str,
+    category: str,
+    choices: list[SlotChoice] | None,
+) -> DaySlot:
+    try:
+        _wait_for_other_saves(db, user_id)
+        saved = db.scalar(
+            select(DayOverride).where(
+                DayOverride.user_id == user_id,
+                DayOverride.date == target_date,
+                DayOverride.meal == meal,
+                DayOverride.category == category,
+            )
+        )
+        if saved is None and (meal, category) not in _plan_slots(
+            db, user_id, target_date
+        ):
+            raise AppError(
+                422,
+                "validation_error",
+                "Not a meal and category of the active diet plan",
+            )
+
+        values = [choice.model_dump() for choice in choices or []]
+        if choices is None:
+            if saved is not None:
+                db.delete(saved)
+        elif saved is not None:
+            saved.choices = values
+            saved.updated_at = datetime.now(UTC)
+        else:
+            db.add(
+                DayOverride(
+                    user_id=user_id,
+                    date=target_date,
+                    meal=meal,
+                    category=category,
+                    choices=values,
+                    updated_at=datetime.now(UTC),
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return DaySlot(
+        meal=meal,
+        category=category,
+        choices=[OptionValues.model_validate(value) for value in values],
+        overridden=choices is not None,
+    )
+
+
+def _wait_for_other_saves(db: Session, user_id: int) -> None:
+    """Make saves for one user run one at a time, until the end of the transaction.
+
+    Otherwise two saves of the same day could both insert a category and break the
+    unique constraint.
+    """
+    db.execute(
+        select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+    )
 
 
 def _plan_day(db: Session, user_id: int, target_date: date) -> PlanDay:

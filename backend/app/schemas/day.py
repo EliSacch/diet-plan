@@ -3,16 +3,25 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.diet.limits import MAX_AMOUNT, MAX_LABEL_LENGTH, MAX_NAME_LENGTH, MAX_OPTIONS
+from app.diet.limits import (
+    MAX_AMOUNT,
+    MAX_LABEL_LENGTH,
+    MAX_NAME_LENGTH,
+    MAX_OPTIONS,
+    MAX_OPTIONS_PER_CATEGORY,
+)
 from app.schemas.diet_plan import PlanOption
 
 
-class DayChoice(BaseModel):
-    meal: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
-    category: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
+class SlotChoice(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
     amount: Annotated[float, Field(gt=0, le=MAX_AMOUNT)] | None = None
     unit: Annotated[str, Field(min_length=1, max_length=MAX_LABEL_LENGTH)] | None = None
+
+
+class DayChoice(SlotChoice):
+    meal: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
+    category: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
 
 
 class DayInput(BaseModel):
@@ -42,10 +51,38 @@ class Day(BaseModel):
     choices: list[DayChoice]
 
 
+class DaySlotInput(BaseModel):
+    meal: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
+    category: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
+    # Required, so that leaving it out by mistake doesn't remove the saved choices.
+    choices: (
+        Annotated[list[SlotChoice], Field(max_length=MAX_OPTIONS_PER_CATEGORY)] | None
+    )
+
+    @model_validator(mode="after")
+    def no_duplicate_choices(self) -> Self:
+        seen: set[tuple[str, float | None, str | None]] = set()
+        for choice in self.choices or []:
+            values = (choice.name, choice.amount, choice.unit)
+            if values in seen:
+                raise ValueError(
+                    f"{self.meal} / {self.category} has {choice.name} twice"
+                )
+            seen.add(values)
+        return self
+
+
 class OptionValues(BaseModel):
     name: str
     amount: float | None
     unit: str | None
+
+
+class DaySlot(BaseModel):
+    meal: str
+    category: str
+    choices: list[OptionValues]
+    overridden: bool
 
 
 class CustomOptionValues(OptionValues):
@@ -57,6 +94,8 @@ class DayOptionsCategory(BaseModel):
     options: list[PlanOption]
     custom_options: list[CustomOptionValues]
     current: list[OptionValues]
+    choices: list[OptionValues]
+    overridden: bool
     multi_select: bool
 
 
