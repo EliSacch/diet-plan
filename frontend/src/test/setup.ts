@@ -9,3 +9,10 @@ HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
 
 // jsdom does not implement scrolling.
 Element.prototype.scrollIntoView = function scrollIntoView() {};
+
+// jsdom does not implement animations. This one finishes right away.
+Element.prototype.animate = function animate() {
+  const animation = { onfinish: null as (() => void) | null, cancel() {} };
+  queueMicrotask(() => animation.onfinish?.());
+  return animation as unknown as Animation;
+};

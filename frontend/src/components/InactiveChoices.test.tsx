@@ -170,6 +170,69 @@ describe("InactiveChoices", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
+  describe("when a row leaves", () => {
+    function mockAnimate() {
+      const animation = { onfinish: null as (() => void) | null, cancel: vi.fn() };
+      const animate = vi
+        .spyOn(Element.prototype, "animate")
+        .mockReturnValue(animation as unknown as Animation);
+      return { animate, finish: () => act(() => animation.onfinish?.()) };
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("animates it out in its place, out of reach, before dropping it", async () => {
+      mockApi([monday, tuesday, sunday]);
+      const { animate, finish } = mockAnimate();
+      renderList();
+
+      fireEvent.click(await removeButton("Remove Tuesday Pranzo Dolci"));
+
+      const next = await removeButton("Remove Sunday Cena Dolci");
+      await waitFor(() => expect(document.activeElement).toBe(next));
+      const rows = screen.getAllByRole("listitem");
+      expect(rows.map((row) => row.hasAttribute("inert"))).toEqual([false, true, false]);
+      expect(animate.mock.contexts).toEqual([rows[1]]);
+
+      finish();
+      expect(screen.queryByText("Tuesday · Pranzo · Dolci")).toBeNull();
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      expect(document.activeElement).toBe(next);
+    });
+
+    it("animates the whole section with the last one", async () => {
+      mockApi([monday]);
+      const { animate, finish } = mockAnimate();
+      renderList();
+
+      fireEvent.click(await removeButton("Remove Monday Pranzo Dolci"));
+
+      await waitFor(() => expect(animate).toHaveBeenCalled());
+      const section = screen.getByRole("region", { name: en.labels.NO_LONGER_IN_DIET });
+      expect(animate.mock.contexts).toEqual([section.parentElement]);
+
+      finish();
+      expect(section.isConnected).toBe(false);
+    });
+
+    it.each([
+      [false, 220],
+      [true, 0],
+    ])("with reduced motion %s, takes %i ms", async (matches, duration) => {
+      vi.stubGlobal("matchMedia", () => ({ matches }));
+      mockApi([monday, tuesday]);
+      const { animate } = mockAnimate();
+      renderList();
+
+      fireEvent.click(await removeButton("Remove Monday Pranzo Dolci"));
+
+      await waitFor(() => expect(animate).toHaveBeenCalled());
+      expect(animate.mock.calls[0]?.[1]).toMatchObject({ duration });
+    });
+  });
+
   it("keeps the choice and its focus when removing it fails", async () => {
     mockApi([monday, tuesday]).put.mockRejectedValue(axiosFailure(500, { code: "INTERNAL_ERROR" }));
     renderList();

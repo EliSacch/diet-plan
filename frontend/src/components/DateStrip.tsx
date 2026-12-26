@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { getLocale, t } from "../i18n";
 import { addDays, parseIsoDate, todayIso, toIsoDate } from "../utils/date";
+import { prefersReducedMotion } from "../utils/motion";
 
 import "./DateStrip.css";
 
@@ -81,8 +82,7 @@ export default function DateStrip({
     if (button === null) {
       return;
     }
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
-    const behavior = hasMountedRef.current && !reduceMotion ? "smooth" : "instant";
+    const behavior = hasMountedRef.current && !prefersReducedMotion() ? "smooth" : "instant";
     hasMountedRef.current = true;
     button.scrollIntoView({ behavior, inline: "center", block: "nearest" });
   }, [value]);
