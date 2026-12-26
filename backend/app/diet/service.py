@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -18,6 +19,11 @@ from app.schemas.diet_plan import (
     PlanMeal,
     PlanOption,
 )
+
+
+class ActivePlanDay(NamedTuple):
+    plan_day: PlanDay | None
+    uploaded_at: datetime
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -126,22 +132,25 @@ def active_plan_document(db: Session, user_id: int) -> ActiveDietPlan:
     )
 
 
-def active_plan_day(db: Session, user_id: int, day_index: int) -> PlanDay | None:
-    """Read one day of the active plan, or None when the plan doesn't have it."""
-    plan_id = db.scalar(
-        select(DietPlan.id).where(
+def active_plan_day(db: Session, user_id: int, day_index: int) -> ActivePlanDay:
+    """Read one day of the active plan, with None when the plan doesn't have it."""
+    plan = db.execute(
+        select(DietPlan.id, DietPlan.uploaded_at).where(
             DietPlan.user_id == user_id,
             DietPlan.is_active.is_(True),
         )
-    )
-    if plan_id is None:
+    ).one_or_none()
+    if plan is None:
         raise AppError(404, "not_found", "No active diet plan")
     options = db.scalars(
         select(DietOption)
-        .where(DietOption.diet_plan_id == plan_id, DietOption.day_index == day_index)
+        .where(DietOption.diet_plan_id == plan.id, DietOption.day_index == day_index)
         .order_by(DietOption.id)
     ).all()
-    return next(iter(_days_from_options(options)), None)
+    return ActivePlanDay(
+        plan_day=next(iter(_days_from_options(options)), None),
+        uploaded_at=_as_utc(plan.uploaded_at),
+    )
 
 
 def _days_from_options(options: Sequence[DietOption]) -> list[PlanDay]:
