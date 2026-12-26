@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  includesValues,
   MAX_AMOUNT,
   MAX_NAME_LENGTH,
   MAX_UNIT_LENGTH,
@@ -34,6 +35,24 @@ describe("optionLabel", () => {
     [{ name: "Insalata mista", amount: null, unit: "g" }, "Insalata mista"],
   ])("labels %o as %s", (option, label) => {
     expect(optionLabel(option)).toBe(label);
+  });
+});
+
+describe("includesValues", () => {
+  const pasta = { name: "Pasta", amount: 80, unit: "g" };
+
+  it("finds an option with the same name, amount and unit", () => {
+    expect(includesValues([{ name: "Riso", amount: 70, unit: "g" }, { ...pasta }], pasta)).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["name", { ...pasta, name: "Riso" }],
+    ["amount", { ...pasta, amount: 100 }],
+    ["unit", { ...pasta, unit: null }],
+  ])("tells options apart by %s", (_label, option) => {
+    expect(includesValues([pasta], option)).toBe(false);
   });
 });
 

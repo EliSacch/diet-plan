@@ -69,6 +69,8 @@ type DrawerProps = {
   title: string;
   onClose: () => void;
   headerExtras?: ReactNode;
+  /** Id of an element, usually in headerExtras, that is read out with the title. */
+  describedBy?: string;
   children: ReactNode;
   bodyRef?: Ref<HTMLDivElement>;
   closeDisabled?: boolean;
@@ -78,6 +80,7 @@ function OpenDrawer({
   title,
   onClose,
   headerExtras,
+  describedBy,
   children,
   bodyRef,
   closeDisabled = false,
@@ -160,6 +163,7 @@ function OpenDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        aria-describedby={describedBy}
       >
         <span className="drawer-handle" aria-hidden="true" />
         <header className="drawer-header">
