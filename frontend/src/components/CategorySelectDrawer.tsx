@@ -1,12 +1,17 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { getLocale, t } from "../i18n";
-import type { DayOptionsCategory, OptionValues } from "../types/day";
+import type { CustomOption, CustomOptionInput } from "../types/custom-option";
+import type { CustomOptionValues, DayOptionsCategory, OptionValues } from "../types/day";
 import { addDays, parseIsoDate } from "../utils/date";
 import { includesValues, optionLabel, sameValues } from "../utils/plan";
 import Button from "./Button";
 import ConfirmModal from "./ConfirmModal";
+import CustomOptionForm from "./CustomOptionForm";
 import Drawer from "./Drawer";
+import { PencilIcon, PlusIcon, TrashIcon } from "./OptionIcons";
+import PickEditor from "./PickEditor";
 
 import "./CategorySelectDrawer.css";
 
@@ -21,8 +26,14 @@ type CategorySelectDrawerProps = {
   onSave: (choices: OptionValues[]) => void;
   /** Drops the change for the date. Only offered when the date has one. */
   onUseWeeklyPlan?: () => void;
+  /** Rejects when the option can't be added, which keeps the form open. */
+  onAddCustomOption: (option: CustomOptionInput) => Promise<CustomOption>;
+  onDeleteCustomOption: (id: number) => void;
   onClose: () => void;
 };
+
+/** The form below the options. Only one is open at a time. */
+type OpenForm = { type: "add" } | { type: "edit"; target: OptionValues } | null;
 
 const A_MONDAY = new Date(2024, 0, 1);
 
@@ -57,6 +68,11 @@ function selectableOptions(category: DayOptionsCategory, picked: OptionValues[])
   return listed;
 }
 
+/** Identifies an option in the list, where each name, amount and unit appears once. */
+function optionKey({ name, amount, unit }: OptionValues) {
+  return JSON.stringify([name, amount, unit]);
+}
+
 function sameChoices(a: OptionValues[], b: OptionValues[]) {
   return a.length === b.length && a.every((choice) => includesValues(b, choice));
 }
@@ -69,12 +85,18 @@ export default function CategorySelectDrawer({
   saving,
   onSave,
   onUseWeeklyPlan,
+  onAddCustomOption,
+  onDeleteCustomOption,
   onClose,
 }: CategorySelectDrawerProps) {
   const scopeId = useId();
   const groupName = useId();
   const [picked, setPicked] = useState(category.choices);
+  const [form, setForm] = useState<OpenForm>(null);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<CustomOptionValues | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   // Several choices can be saved from when the category allowed them. Radio buttons can't show
   // that. Set once, so the inputs don't change type while the user is picking.
   const [checkboxes] = useState(category.multi_select || category.choices.length > 1);
@@ -88,6 +110,49 @@ export default function CategorySelectDrawer({
     } else {
       setPicked(category.multi_select ? [...picked, option] : [option]);
     }
+    // An edit is about a picked option, which may have just been replaced.
+    setForm((current) => (current?.type === "edit" ? null : current));
+  }
+
+  // The focused form goes away, so focus moves to the option it was about.
+  function closeForm(option: OptionValues, update: (current: OptionValues[]) => OptionValues[]) {
+    flushSync(() => {
+      setPicked(update);
+      setForm(null);
+    });
+    const inputs = groupRef.current?.querySelectorAll("input") ?? [];
+    [...inputs].find((input) => input.value === optionKey(option))?.focus();
+  }
+
+  function applyEdit(target: OptionValues, edited: OptionValues) {
+    closeForm(edited, (current) => {
+      const others = current.filter((choice) => !sameValues(choice, target));
+      return includesValues(others, edited)
+        ? others
+        : current.map((choice) => (sameValues(choice, target) ? edited : choice));
+    });
+  }
+
+  async function add(values: OptionValues) {
+    const created = await onAddCustomOption({ meal, category: category.category, ...values });
+    closeForm(created, (current) => {
+      if (includesValues(current, created)) {
+        return current;
+      }
+      return category.multi_select ? [...current, created] : [created];
+    });
+  }
+
+  function cancelAdd() {
+    flushSync(() => setForm(null));
+    addButtonRef.current?.focus();
+  }
+
+  function confirmDelete() {
+    onDeleteCustomOption((pendingDelete as CustomOptionValues).id);
+    // The delete button may go away with its option, so it can't keep the focus.
+    flushSync(() => setPendingDelete(null));
+    addButtonRef.current?.focus();
   }
 
   function requestClose() {
@@ -110,9 +175,10 @@ export default function CategorySelectDrawer({
             {meal} · {scopeText(scope)}
           </p>
         }
-        closeDisabled={confirmingDiscard}
+        closeDisabled={confirmingDiscard || pendingDelete !== null}
       >
         <div
+          ref={groupRef}
           className="category-select-options"
           role={checkboxes ? "group" : "radiogroup"}
           aria-label={category.category}
@@ -129,18 +195,76 @@ export default function CategorySelectDrawer({
               <span>{t("NOT_SELECTED")}</span>
             </label>
           )}
-          {options.map((option) => (
-            <label key={JSON.stringify(option)} className="category-select-option">
-              <input
-                type={checkboxes ? "checkbox" : "radio"}
-                name={groupName}
-                checked={includesValues(picked, option)}
-                disabled={saving}
-                onChange={() => toggle(option)}
-              />
-              <span>{optionLabel(option)}</span>
-            </label>
-          ))}
+          {options.map((option) => {
+            const checked = includesValues(picked, option);
+            const custom = category.custom_options.find((entry) => sameValues(entry, option));
+            return (
+              <div key={optionKey(option)} className="category-select-row">
+                <label className="category-select-option">
+                  <input
+                    type={checkboxes ? "checkbox" : "radio"}
+                    name={groupName}
+                    value={optionKey(option)}
+                    checked={checked}
+                    disabled={saving}
+                    onChange={() => toggle(option)}
+                  />
+                  <span className="category-select-text">
+                    <span>{optionLabel(option)}</span>{" "}
+                    {custom === undefined ? null : (
+                      <span className="category-select-custom">{t("CUSTOM_OPTION")}</span>
+                    )}
+                  </span>
+                </label>
+                {checked ? (
+                  <button
+                    type="button"
+                    className="category-select-icon"
+                    aria-label={`${t("EDIT_PICK")} ${optionLabel(option)}`}
+                    disabled={saving}
+                    onClick={() => setForm({ type: "edit", target: option })}
+                  >
+                    <PencilIcon />
+                  </button>
+                ) : null}
+                {custom === undefined ? null : (
+                  <button
+                    type="button"
+                    className="category-select-icon category-select-delete"
+                    aria-label={`${t("DELETE")} ${optionLabel(option)}`}
+                    disabled={saving}
+                    onClick={() => setPendingDelete(custom)}
+                  >
+                    <TrashIcon />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="category-select-form">
+          {form?.type === "edit" ? (
+            <PickEditor
+              key={optionKey(form.target)}
+              pick={form.target}
+              onApply={(values) => applyEdit(form.target, { ...form.target, ...values })}
+              onCancel={() => closeForm(form.target, (current) => current)}
+            />
+          ) : null}
+          {form?.type === "add" ? (
+            <CustomOptionForm onSubmit={add} onCancel={cancelAdd} />
+          ) : (
+            <button
+              ref={addButtonRef}
+              type="button"
+              className="category-select-add"
+              disabled={saving}
+              onClick={() => setForm({ type: "add" })}
+            >
+              <PlusIcon />
+              <span>{t("ADD_CUSTOM_OPTION")}</span>
+            </button>
+          )}
         </div>
         <div className="category-select-actions">
           {category.overridden && onUseWeeklyPlan !== undefined ? (
@@ -150,7 +274,8 @@ export default function CategorySelectDrawer({
           ) : null}
           <Button
             loading={saving}
-            disabled={!dirty}
+            // An open form has its own values, which a save would silently leave out.
+            disabled={!dirty || form !== null}
             // In the order they are listed, not the order they were ticked.
             onClick={() => onSave(options.filter((option) => includesValues(picked, option)))}
           >
@@ -167,6 +292,19 @@ export default function CategorySelectDrawer({
         onCancel={() => setConfirmingDiscard(false)}
       >
         <p>{t("UNSAVED_CHANGES_MESSAGE")}</p>
+      </ConfirmModal>
+      <ConfirmModal
+        open={pendingDelete !== null}
+        title={t("DELETE_CUSTOM_OPTION_TITLE")}
+        confirmLabel={t("DELETE")}
+        cancelLabel={t("CANCEL")}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      >
+        <p>
+          <strong>{pendingDelete === null ? "" : optionLabel(pendingDelete)}</strong>
+        </p>
+        <p>{t("DELETE_CUSTOM_OPTION_MESSAGE")}</p>
       </ConfirmModal>
     </>
   );

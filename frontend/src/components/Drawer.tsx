@@ -24,8 +24,13 @@ function inertOutside(container: HTMLElement) {
       if (!(sibling instanceof HTMLElement) || sibling === node) {
         continue;
       }
-      // A confirm dialog is a sibling of the drawer and must stay usable.
-      if (sibling instanceof HTMLDialogElement || sibling.hasAttribute("inert")) {
+      // A confirm dialog is a sibling of the drawer and must stay usable. So must the toasts,
+      // which report what happened to an action taken in the drawer.
+      if (
+        sibling instanceof HTMLDialogElement ||
+        sibling.classList.contains("toast-viewport") ||
+        sibling.hasAttribute("inert")
+      ) {
         continue;
       }
       sibling.setAttribute("inert", "");
