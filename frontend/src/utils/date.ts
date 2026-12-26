@@ -1,3 +1,5 @@
+import { getLocale } from "../i18n";
+
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export function toIsoDate(date: Date) {
@@ -34,6 +36,15 @@ export function shiftIsoDate(isoDate: string, days: number) {
 
 export function weekdayIndex(date: Date) {
   return (date.getDay() + 6) % 7;
+}
+
+const A_MONDAY = new Date(2024, 0, 1);
+
+/** The name of a weekday in the current language, where 0 is Monday. */
+export function weekdayName(weekday: number) {
+  return new Intl.DateTimeFormat(getLocale(), { weekday: "long" }).format(
+    addDays(A_MONDAY, weekday),
+  );
 }
 
 /** Monday of the week before the one that contains `date`. */

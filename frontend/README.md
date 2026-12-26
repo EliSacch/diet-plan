@@ -173,6 +173,8 @@ The options of every date and every weekday are cached under `planOptionsQueryKe
 
 `EditablePlanSlots` shows the categories of a date on Home and of a weekday on Weekly plan, and saves one category at a time. A save on Home changes that date only. A save on Weekly plan sends the browser's date as `valid_from`, and changes that weekday from then on.
 
+After a new diet, `needs_review` marks a choice that the diet no longer offers. Saving it, even unchanged, clears the mark. `InactiveChoices` lists the weekly choices whose category the diet dropped. Its Remove button saves an empty list for that weekday.
+
 The session query is the exception. A `401` means there is no session, so that query returns `null` and the status is signed out. Other failed requests surface as an error.
 
 [Back to the top](#frontend)

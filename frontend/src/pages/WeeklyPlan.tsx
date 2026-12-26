@@ -7,6 +7,7 @@ import PageLayout from "../layouts/PageLayout";
 
 import DayPicker from "../components/DayPicker";
 import EditablePlanSlots from "../components/EditablePlanSlots";
+import InactiveChoices from "../components/InactiveChoices";
 import Loader from "../components/Loader";
 import NoDietPlan from "../components/NoDietPlan";
 
@@ -56,6 +57,7 @@ export default function WeeklyPlan() {
         />
         <p className="plan-sections-note">{t("WEEKLY_PLAN_HINT")}</p>
         <WeekdaySlots key={weekday} weekday={weekday} />
+        <InactiveChoices />
       </div>
     );
   }

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { getLocale, t } from "../i18n";
 import type { CustomOption, CustomOptionInput } from "../types/custom-option";
 import type { CustomOptionValues, DayOptionsCategory, OptionValues } from "../types/day";
-import { addDays, parseIsoDate } from "../utils/date";
+import { parseIsoDate, weekdayName } from "../utils/date";
 import { includesValues, optionLabel, sameValues } from "../utils/plan";
 import Button from "./Button";
 import ConfirmModal from "./ConfirmModal";
@@ -35,8 +35,6 @@ type CategorySelectDrawerProps = {
 /** The form below the options. Only one is open at a time. */
 type OpenForm = { type: "add" } | { type: "edit"; target: OptionValues } | null;
 
-const A_MONDAY = new Date(2024, 0, 1);
-
 function scopeText(scope: SelectScope) {
   if ("date" in scope) {
     const date = new Intl.DateTimeFormat(getLocale(), {
@@ -46,10 +44,7 @@ function scopeText(scope: SelectScope) {
     }).format(parseIsoDate(scope.date)!);
     return t("ONLY_FOR_DATE").replace("{date}", date);
   }
-  const weekday = new Intl.DateTimeFormat(getLocale(), { weekday: "long" }).format(
-    addDays(A_MONDAY, scope.weekday),
-  );
-  return t("EVERY_WEEKDAY_FROM_TODAY").replace("{weekday}", weekday);
+  return t("EVERY_WEEKDAY_FROM_TODAY").replace("{weekday}", weekdayName(scope.weekday));
 }
 
 /** Every option once. Choices that are not offered any more stay selectable, at the end. */
@@ -198,6 +193,8 @@ export default function CategorySelectDrawer({
           {options.map((option) => {
             const checked = includesValues(picked, option);
             const custom = category.custom_options.find((entry) => sameValues(entry, option));
+            // An amount edited after the upload isn't offered either, but was picked on purpose.
+            const outdated = category.needs_review && includesValues(category.current, option);
             return (
               <div key={optionKey(option)} className="category-select-row">
                 <label className="category-select-option">
@@ -214,6 +211,9 @@ export default function CategorySelectDrawer({
                     {custom === undefined ? null : (
                       <span className="category-select-custom">{t("CUSTOM_OPTION")}</span>
                     )}
+                    {outdated ? (
+                      <span className="category-select-outdated">{t("NOT_IN_CURRENT_DIET")}</span>
+                    ) : null}
                   </span>
                 </label>
                 {checked ? (
@@ -274,8 +274,9 @@ export default function CategorySelectDrawer({
           ) : null}
           <Button
             loading={saving}
-            // An open form has its own values, which a save would silently leave out.
-            disabled={!dirty || form !== null}
+            // A choice from an older diet can be saved as it is, which keeps it and stops flagging
+            // it. An open form has its own values, which a save would silently leave out.
+            disabled={(!dirty && !category.needs_review) || form !== null}
             // In the order they are listed, not the order they were ticked.
             onClick={() => onSave(options.filter((option) => includesValues(picked, option)))}
           >

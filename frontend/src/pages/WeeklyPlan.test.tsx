@@ -11,9 +11,13 @@ import { ToastProvider } from "../context/ToastContext";
 import { setLocale } from "../i18n";
 import { createFakeServer } from "../test/fakeServer";
 import { axiosFailure, deferred } from "../test/http";
+import type { OptionValues } from "../types/day";
 import type { PlanDocument } from "../types/diet-plan";
 import Home from "./Home";
 import WeeklyPlan from "./WeeklyPlan";
+
+import NavBar from "../components/NavBar";
+import UploadDietPlan from "../components/UploadDietPlan";
 
 import { en } from "../i18n/locales/en";
 
@@ -62,6 +66,15 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/weekly-plan" element={<WeeklyPlan />} />
+        <Route
+          path="/upload"
+          element={
+            <>
+              <NavBar />
+              <UploadDietPlan />
+            </>
+          }
+        />
       </Routes>
       <CurrentUrl />
     </MemoryRouter>,
@@ -206,6 +219,68 @@ describe("WeeklyPlan", () => {
     expect(await screen.findByRole("button", { name: "Frutta Mela 150 g" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Wednesday, November 25" }));
     expect(await screen.findByRole("button", { name: "Primi Not selected" })).toBeTruthy();
+  });
+
+  it("shows what a new diet kept, changed, added and dropped", async () => {
+    const mela = { name: "Mela", amount: 150, unit: "g" };
+    const torta = { name: "Torta", amount: 60, unit: "g" };
+    const diet = (categories: Record<string, OptionValues>): PlanDocument => ({
+      days: plan.days.map(({ day }) => ({
+        day,
+        meals: [
+          {
+            meal: "Pranzo",
+            categories: Object.entries(categories).map(([category, option]) => ({
+              category,
+              options: [{ ...option, position: 0 }],
+            })),
+          },
+        ],
+      })),
+    });
+    const { put } = createFakeServer({
+      plan: diet({ Primi: pasta, Frutta: mela, Dolci: torta }),
+      nextPlan: diet({ Primi: { ...pasta, amount: 100 }, Frutta: mela, Verdura: riso }),
+      weekly: { Primi: [pasta], Frutta: [mela], Dolci: [torta] },
+    });
+    renderAt("/upload");
+
+    const file = new File(["plan"], "plan.pdf", { type: "application/pdf" });
+    fireEvent.change(await screen.findByLabelText(en.labels.UPLOAD_DIET_PLAN), {
+      target: { files: { item: () => file } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: en.labels.REPLACE_DIET_PLAN }));
+    expect(await screen.findByText(en.labels.DIET_PLAN_UPLOADED)).toBeTruthy();
+
+    // Every category of the weekly plan, then the dropped one for each of the diet's four days.
+    const flagged = "Primi Pasta 80 g Not in your current diet";
+    fireEvent.click(screen.getByRole("link", { name: en.labels.WEEKLY_PLAN }));
+    expect(await screen.findByRole("button", { name: flagged })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Frutta Mela 150 g" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Verdura Not selected" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Dolci/ })).toBeNull();
+    const dropped = await screen.findByRole("region", { name: en.labels.NO_LONGER_IN_DIET });
+    expect(within(dropped).getAllByText("Torta 60 g")).toHaveLength(4);
+
+    fireEvent.click(within(dropped).getByRole("button", { name: "Remove Monday Pranzo Dolci" }));
+    await waitFor(() => expect(within(dropped).getAllByText("Torta 60 g")).toHaveLength(3));
+
+    // Keeping the old choice for one date leaves the others flagged.
+    fireEvent.click(screen.getByRole("link", { name: en.labels.HOME }));
+    fireEvent.click(await screen.findByRole("button", { name: flagged }));
+    expect(screen.queryByRole("button", { name: /^Dolci/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: en.labels.SAVE }));
+
+    expect(
+      await screen.findByRole("button", { name: "Primi Pasta 80 g Changed for this day" }),
+    ).toBeTruthy();
+    expect(put).toHaveBeenLastCalledWith("/api/days/2026-11-19/slot", {
+      meal: "Pranzo",
+      category: "Primi",
+      choices: [pasta],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Thursday, November 26" }));
+    expect(await screen.findByRole("button", { name: flagged })).toBeTruthy();
   });
 
   it("uses the current locale", async () => {
