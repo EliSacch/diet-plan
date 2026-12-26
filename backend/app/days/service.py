@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.category_preferences.service import multi_select_categories
 from app.core.exceptions import AppError
-from app.diet.service import active_plan_document
+from app.diet.service import active_plan_day
 from app.models.custom_option import CustomOption
 from app.models.day import DailyChoice
 from app.schemas.day import (
@@ -147,13 +147,12 @@ def save_day(
 
 
 def _plan_day(db: Session, user_id: int, target_date: date) -> PlanDay:
-    document = active_plan_document(db, user_id)
-    weekday = target_date.weekday()
-    if weekday >= len(document.days):
+    plan_day = active_plan_day(db, user_id, target_date.weekday())
+    if plan_day is None:
         raise AppError(
             404, "not_found", "No options for this day in the active diet plan"
         )
-    return document.days[weekday]
+    return plan_day
 
 
 def _plan_slots(db: Session, user_id: int, target_date: date) -> set[Slot]:

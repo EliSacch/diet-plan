@@ -47,13 +47,17 @@ def replace_active_plan(
         )
         db.add(plan)
         db.flush()
+        # Days with the same name are read back as one, so they share an index.
+        day_indexes: dict[str, int] = {}
         for day in document.days:
+            day_index = day_indexes.setdefault(day.day, len(day_indexes))
             for meal in day.meals:
                 for category in meal.categories:
                     for option in category.options:
                         db.add(
                             DietOption(
                                 diet_plan_id=plan.id,
+                                day_index=day_index,
                                 day=day.day,
                                 meal=meal.meal,
                                 category=category.category,
@@ -115,15 +119,32 @@ def active_plan_document(db: Session, user_id: int) -> ActiveDietPlan:
         .where(DietOption.diet_plan_id == plan.id)
         .order_by(DietOption.id)
     ).all()
-    document = _document_from_options(options)
     return ActiveDietPlan(
-        days=document.days,
+        days=_days_from_options(options),
         source_filename=plan.source_filename,
         uploaded_at=_as_utc(plan.uploaded_at),
     )
 
 
-def _document_from_options(options: Sequence[DietOption]) -> PlanDocument:
+def active_plan_day(db: Session, user_id: int, day_index: int) -> PlanDay | None:
+    """Read one day of the active plan, or None when the plan doesn't have it."""
+    plan_id = db.scalar(
+        select(DietPlan.id).where(
+            DietPlan.user_id == user_id,
+            DietPlan.is_active.is_(True),
+        )
+    )
+    if plan_id is None:
+        raise AppError(404, "not_found", "No active diet plan")
+    options = db.scalars(
+        select(DietOption)
+        .where(DietOption.diet_plan_id == plan_id, DietOption.day_index == day_index)
+        .order_by(DietOption.id)
+    ).all()
+    return next(iter(_days_from_options(options)), None)
+
+
+def _days_from_options(options: Sequence[DietOption]) -> list[PlanDay]:
     days: list[PlanDay] = []
     day_by_name: dict[str, PlanDay] = {}
     meal_by_key: dict[tuple[str, str], PlanMeal] = {}
@@ -159,4 +180,4 @@ def _document_from_options(options: Sequence[DietOption]) -> PlanDocument:
             )
         )
 
-    return PlanDocument(days=days)
+    return days

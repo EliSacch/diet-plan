@@ -2,12 +2,12 @@ from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.models.custom_option import CustomOption
 from app.models.day import DailyChoice
-from app.models.diet import DietOption
+from app.models.diet import DietOption, DietPlan
 from app.models.user import User
 from tests.test_diet_plans import replacement_document, sample_document, sign_in
 
@@ -208,6 +208,32 @@ def test_options_follow_the_newly_active_plan(client: TestClient) -> None:
     response = client.get(_options_url(MONDAY))
 
     assert response.json() == _with_empty_extras(replacement_document()["days"][0])  # type: ignore[index]
+
+
+def test_reading_and_saving_a_day_load_only_that_days_options(
+    client: TestClient, database: Session
+) -> None:
+    _signed_in_with_plan(client)
+    loaded: list[object] = []
+    event.listen(
+        database,
+        "loaded_as_persistent",
+        lambda _session, instance: loaded.append(instance),
+    )
+
+    def loaded_days() -> list[str]:
+        days = [row.day for row in loaded if isinstance(row, DietOption)]
+        assert not any(isinstance(row, DietPlan) for row in loaded)
+        loaded.clear()
+        return days
+
+    database.expunge_all()
+    assert client.get(_options_url(TUESDAY)).status_code == 200
+    assert loaded_days() == ["Martedì"]
+
+    database.expunge_all()
+    assert client.put(_day_url(TUESDAY), json={"choices": [FISH]}).status_code == 200
+    assert loaded_days() == ["Martedì"]
 
 
 def test_options_without_an_active_plan_are_not_found(client: TestClient) -> None:
