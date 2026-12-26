@@ -4,12 +4,28 @@ from fastapi import APIRouter, Path
 
 from app.auth.deps import CurrentUser, DbSession
 from app.schemas.day import DayOptions
-from app.schemas.weekly_plan import WeeklySlot, WeeklySlotInput
-from app.weekly_plan.service import get_weekly_options, save_weekly_slot
+from app.schemas.weekly_plan import InactiveChoices, WeeklySlot, WeeklySlotInput
+from app.weekly_plan.service import (
+    get_weekly_options,
+    list_inactive_choices,
+    save_weekly_slot,
+)
 
 router = APIRouter(prefix="/api", tags=["weekly-plan"])
 
 Weekday = Annotated[int, Path(ge=0, le=6, description="0 is Monday")]
+
+
+# Before /weekly-plan/{weekday}, which would reject "inactive" as a weekday.
+@router.get("/weekly-plan/inactive", response_model=list[InactiveChoices])
+def read_inactive_choices(user: CurrentUser, db: DbSession) -> list[InactiveChoices]:
+    """List the weekly choices whose category is not in the active diet plan.
+
+    They cover all weekdays, and no date from the diet's upload onwards shows them.
+    To remove one, save an empty list for it with PUT /weekly-plan/{weekday}/slot.
+    One that is not removed is used again if a later diet has its category.
+    """
+    return list_inactive_choices(db, user.id)
 
 
 @router.get("/weekly-plan/{weekday}", response_model=DayOptions)
@@ -40,7 +56,8 @@ def put_weekly_slot(
 
     valid_from is the user's current date. It can be at most one day away from the
     server's date in UTC, so the plan for past days can't be rewritten. The meal and
-    category must exist for that weekday in the active diet plan. Otherwise, and for
-    the same choice twice, this returns 422 with code VALIDATION_ERROR.
+    category must exist for that weekday in the active diet plan. One that the diet
+    dropped can only be cleared, if the weekly plan has it. Otherwise, and for the
+    same choice twice, this returns 422 with code VALIDATION_ERROR.
     """
     return save_weekly_slot(db, user.id, weekday, slot)

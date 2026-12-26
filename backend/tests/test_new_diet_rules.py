@@ -8,10 +8,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.diet.service import replace_active_plan
 from app.models.custom_option import CustomOption
 from app.models.day import DayOverride, WeeklyDefault
 from app.models.diet import DietPlan
 from app.models.user import User
+from app.schemas.diet_plan import PlanDocument
 from app.weekly_plan import service
 from tests.test_diet_plans import sample_document, sign_in
 
@@ -388,3 +390,197 @@ def test_another_users_choices_never_bring_back_a_dropped_category(
             json={"meal": slot[0], "category": slot[1], "choices": []},
         )
         assert response.status_code == 422
+
+
+def _inactive(client: TestClient) -> list[dict[str, object]]:
+    response = client.get("/api/weekly-plan/inactive")
+    assert response.status_code == 200
+    return response.json()
+
+
+def _save_weekly(
+    client: TestClient,
+    weekday: int,
+    slot: tuple[str, str],
+    choices: list[dict[str, object]],
+    valid_from: date = UPLOAD_DAY,
+) -> int:
+    return client.put(
+        f"/api/weekly-plan/{weekday}/slot",
+        json={
+            "meal": slot[0],
+            "category": slot[1],
+            "choices": choices,
+            "valid_from": valid_from.isoformat(),
+        },
+    ).status_code
+
+
+@pytest.fixture
+def _today_is_upload_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "_today", lambda: UPLOAD_DAY)
+
+
+INACTIVE_SALADS = {
+    "weekday": 0,
+    "meal": SALADS[0],
+    "category": SALADS[1],
+    "choices": [SALAD],
+}
+INACTIVE_DINNER = {
+    "weekday": 1,
+    "meal": DINNER[0],
+    "category": DINNER[1],
+    "choices": [FISH],
+}
+
+
+def test_choices_become_inactive_when_the_new_diet_drops_their_category(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, DINNER, FISH, weekday=1)
+    _weekly(database, user, SALADS, SALAD)
+    _weekly(database, user, PRIMI, PASTA)
+    assert _inactive(client) == []
+
+    _upload_new_diet(client, database)
+
+    # Primi is outdated but still in the diet, so it is only flagged.
+    assert _inactive(client) == [INACTIVE_SALADS, INACTIVE_DINNER]
+
+
+def test_a_category_is_inactive_only_on_the_weekdays_that_lost_it(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, PRIMI, PASTA)
+    # The diet has Primi on Mondays, but not on Tuesdays.
+    _weekly(database, user, PRIMI, PASTA, weekday=1)
+
+    _upload_new_diet(client, database)
+
+    assert [item["weekday"] for item in _inactive(client)] == [1]
+
+
+@pytest.mark.usefixtures("_today_is_upload_day")
+def test_removing_an_inactive_choice_keeps_past_days(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, SALADS, SALAD)
+    _weekly(database, user, DINNER, FISH, weekday=1)
+    _upload_new_diet(client, database)
+
+    # Removing it twice, as with a double click, is fine.
+    for _ in range(2):
+        assert _save_weekly(client, 0, SALADS, []) == 200
+
+    assert _inactive(client) == [INACTIVE_DINNER]
+    assert _day(client, BEFORE)[SALADS]["choices"] == [SALAD]
+
+    # A later diet that has the category again finds it empty.
+    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    assert _day(client, AFTER)[SALADS]["choices"] == []
+
+
+def test_a_choice_that_was_not_removed_comes_back_with_its_category(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, SALADS, SALAD)
+    _upload_new_diet(client, database)
+    assert _inactive(client) == [INACTIVE_SALADS]
+
+    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+
+    assert _inactive(client) == []
+    assert _slots(client, "/api/weekly-plan/0")[SALADS]["choices"] == [SALAD]
+
+
+def test_only_the_latest_weekly_choice_is_listed(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, SALADS, SALAD)
+    later = {"name": "Rucola", "amount": None, "unit": None}
+    database.add(
+        WeeklyDefault(
+            user_id=user.id,
+            weekday=0,
+            meal=SALADS[0],
+            category=SALADS[1],
+            valid_from=BEFORE,
+            choices=[later],
+            updated_at=OLD_SAVE,
+        )
+    )
+    database.commit()
+
+    _upload_new_diet(client, database)
+
+    assert _inactive(client) == [{**INACTIVE_SALADS, "choices": [later]}]
+
+
+@pytest.mark.usefixtures("_today_is_upload_day")
+def test_a_dropped_category_cannot_get_new_weekly_choices(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, SALADS, SALAD)
+    _upload_new_diet(client, database)
+
+    assert _save_weekly(client, 0, SALADS, [FISH]) == 422
+    assert _inactive(client) == [INACTIVE_SALADS]
+
+
+@pytest.mark.usefixtures("_today_is_upload_day")
+def test_a_category_never_in_the_weekly_plan_cannot_be_cleared(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, SALADS, SALAD)
+    _upload_new_diet(client, database)
+
+    # An unknown category, and a known one on another weekday.
+    assert _save_weekly(client, 0, ("Pranzo", "Dolci"), []) == 422
+    assert _save_weekly(client, 1, SALADS, []) == 422
+    assert len(database.scalars(select(WeeklyDefault)).all()) == 1
+
+
+@pytest.mark.usefixtures("_today_is_upload_day")
+def test_another_users_inactive_choices_stay_private(
+    client: TestClient, database: Session, user: User
+) -> None:
+    grace = User(email="grace@example.com")
+    database.add(grace)
+    database.flush()
+    # Grace has no diet, and Ada's diet must not decide what is inactive for her.
+    _weekly(database, grace, SALADS, SALAD)
+    _upload_new_diet(client, database)
+
+    assert _inactive(client) == []
+    assert _save_weekly(client, 0, SALADS, []) == 422
+    rows = database.scalars(select(WeeklyDefault)).all()
+    assert [(row.user_id, row.choices) for row in rows] == [(grace.id, [SALAD])]
+
+
+def test_another_users_diet_does_not_make_a_choice_active(
+    client: TestClient, database: Session, user: User
+) -> None:
+    _weekly(database, user, SALADS, SALAD)
+    _upload_new_diet(client, database)
+    grace = User(email="grace@example.com")
+    database.add(grace)
+    database.flush()
+    replace_active_plan(
+        database, grace.id, PlanDocument.model_validate(sample_document())
+    )
+
+    assert _inactive(client) == [INACTIVE_SALADS]
+
+
+def test_a_new_user_has_no_inactive_choices(client: TestClient) -> None:
+    sign_in(client)
+
+    assert _inactive(client) == []
+
+
+def test_inactive_choices_require_a_session(client: TestClient) -> None:
+    response = client.get("/api/weekly-plan/inactive")
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "UNAUTHORIZED"

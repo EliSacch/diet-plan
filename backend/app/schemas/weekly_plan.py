@@ -24,3 +24,10 @@ class WeeklySlot(BaseModel):
     category: str
     choices: list[OptionValues]
     valid_from: date
+
+
+class InactiveChoices(BaseModel):
+    weekday: int
+    meal: str
+    category: str
+    choices: list[OptionValues]
