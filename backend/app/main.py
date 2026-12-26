@@ -46,7 +46,11 @@ app = FastAPI(
 )
 
 app.add_middleware(BodySizeLimitMiddleware)
-app.add_middleware(SecurityHeadersMiddleware)
+# Both are None unless DEBUG is on, so production keeps the strict policy everywhere.
+app.add_middleware(
+    SecurityHeadersMiddleware,
+    docs_paths=[url for url in (_docs_url, _redoc_url) if url is not None],
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,

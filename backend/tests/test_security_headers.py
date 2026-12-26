@@ -1,8 +1,13 @@
+import re
+
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.security_headers import (
     CONTENT_SECURITY_POLICY,
+    DOCS_CDN,
+    DOCS_CONTENT_SECURITY_POLICY,
     HSTS_VALUE,
     PERMISSIONS_POLICY,
     SecurityHeadersMiddleware,
@@ -23,6 +28,48 @@ def test_api_responses_include_security_headers() -> None:
     assert response.headers["Permissions-Policy"] == PERMISSIONS_POLICY
     assert "fonts.googleapis.com" not in response.headers["Content-Security-Policy"]
     assert "fonts.gstatic.com" not in response.headers["Content-Security-Policy"]
+
+
+def _directive(policy: str, name: str) -> list[str]:
+    directives = {
+        parts[0]: parts[1:] for parts in (item.split() for item in policy.split("; "))
+    }
+    return directives[name]
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc"])
+def test_docs_pages_can_load_their_scripts(path: str) -> None:
+    # The app under test runs with DEBUG=true, so the pages exist.
+    response = client.get(path)
+
+    assert response.status_code == 200
+    policy = response.headers["Content-Security-Policy"]
+    assert policy == DOCS_CONTENT_SECURITY_POLICY
+    script_sources = _directive(policy, "script-src")
+    assert "'unsafe-inline'" in script_sources
+    assert DOCS_CDN in script_sources
+    assert DOCS_CDN in _directive(policy, "style-src")
+    # Fails if a FastAPI upgrade loads the scripts from somewhere else.
+    scripts = re.findall(r'<script src="([^"]+)"', response.text)
+    assert scripts
+    assert all(script.startswith(f"{DOCS_CDN}/") for script in scripts)
+
+
+@pytest.mark.parametrize("path", ["/openapi.json", "/docs/oauth2-redirect", "/docsx"])
+def test_other_paths_keep_the_strict_policy(path: str) -> None:
+    policy = client.get(path).headers["Content-Security-Policy"]
+
+    assert policy == CONTENT_SECURITY_POLICY
+    assert _directive(policy, "script-src") == ["'self'"]
+
+
+def test_docs_paths_keep_the_strict_policy_unless_enabled() -> None:
+    api = FastAPI(docs_url=None, redoc_url=None)
+    api.add_middleware(SecurityHeadersMiddleware)
+
+    for path in ("/docs", "/redoc"):
+        response = TestClient(api).get(path)
+        assert response.headers["Content-Security-Policy"] == CONTENT_SECURITY_POLICY
 
 
 def test_hsts_follows_cookie_secure_setting() -> None:
