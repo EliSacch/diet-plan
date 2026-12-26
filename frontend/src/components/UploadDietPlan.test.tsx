@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { ToastProvider } from "../context/ToastContext";
+import { dayOptionsQueryOptions } from "../hooks/useDay";
+import { inactiveChoicesQueryOptions, weeklyPlanQueryOptions } from "../hooks/useWeeklyPlan";
 import { setLocale } from "../i18n";
 import { axiosFailure, axiosResponse, deferred } from "../test/http";
 import type { PlanDocument } from "../types/diet-plan";
@@ -54,7 +56,7 @@ function renderUpload() {
       </QueryClientProvider>
     );
   }
-  return render(<UploadDietPlan />, { wrapper: Wrapper });
+  return { client, ...render(<UploadDietPlan />, { wrapper: Wrapper }) };
 }
 
 function withoutActivePlan() {
@@ -113,6 +115,41 @@ describe("UploadDietPlan", () => {
     expect(screen.getByText(en.labels.UPLOAD_FORMAT_HINT)).toBeTruthy();
     expect(fileInput().accept).toBe("application/pdf,.pdf");
     expect(fileInput().multiple).toBe(false);
+  });
+
+  it.each([
+    ["refreshes the days and the weekly plan after an upload", true],
+    ["keeps the days and the weekly plan when the upload fails", false],
+  ])("%s", async (_label, uploaded) => {
+    const get = withoutActivePlan().mockResolvedValue(axiosResponse(plan));
+    const post = vi.spyOn(api, "post");
+    if (uploaded) {
+      post.mockResolvedValue(axiosResponse(plan));
+    } else {
+      post.mockRejectedValue(axiosFailure(422, { code: "VALIDATION_ERROR" }));
+    }
+    const { client } = renderUpload();
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    const keys = [
+      dayOptionsQueryOptions("2026-11-19").queryKey,
+      weeklyPlanQueryOptions(0).queryKey,
+      inactiveChoicesQueryOptions().queryKey,
+    ];
+    for (const key of keys) {
+      client.setQueryData<unknown>(key, null);
+    }
+
+    chooseFile(fileList(pdf));
+    fireEvent.click(screen.getByRole("button", { name: en.labels.UPLOAD_DIET_PLAN }));
+
+    if (uploaded) {
+      await screen.findByText(en.labels.DIET_PLAN_UPLOADED);
+    } else {
+      await screen.findByRole("alert");
+    }
+    expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(
+      keys.map(() => uploaded),
+    );
   });
 
   it("opens the file picker from the choose file button", () => {

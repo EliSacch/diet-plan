@@ -1,14 +1,9 @@
-import {
-  type Query,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { isAxiosError } from "axios";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getDay, getDayOptions, saveDay } from "../api/days";
-import type { DayChoice } from "../types/day";
+import { getDay, getDayOptions, saveDay, saveDaySlot } from "../api/days";
+import { planOptionsQueryKey } from "../api/queryKeys";
+import type { DayChoice, DaySlotInput } from "../types/day";
+import { nullIfNotFound } from "../utils/http";
 
 export function dayQueryOptions(date: string) {
   return queryOptions({
@@ -20,23 +15,10 @@ export function dayQueryOptions(date: string) {
 
 export function dayOptionsQueryOptions(date: string) {
   return queryOptions({
-    queryKey: ["days", date, "options"] as const,
+    queryKey: [...planOptionsQueryKey, "date", date] as const,
     retry: false,
-    queryFn: async ({ signal }) => {
-      try {
-        return await getDayOptions(date, signal);
-      } catch (error) {
-        if (isAxiosError(error) && error.response?.status === 404) {
-          return null;
-        }
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => nullIfNotFound(getDayOptions(date, signal)),
   });
-}
-
-export function isDayOptionsQuery(query: Pick<Query, "queryKey">) {
-  return query.queryKey[0] === "days" && query.queryKey[2] === "options";
 }
 
 export function useDay(date: string) {
@@ -55,5 +37,22 @@ export function useSaveDay(date: string) {
       queryClient.setQueryData(dayQueryOptions(date).queryKey, day);
       void queryClient.invalidateQueries({ queryKey: dayOptionsQueryOptions(date).queryKey });
     },
+  });
+}
+
+/**
+ * Saves one category of a date. The date is part of the variables, so a save that ends after
+ * the user moved to another day still refreshes its own date.
+ */
+export function useSaveDaySlot() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ date, ...slot }: DaySlotInput & { date: string }) => saveDaySlot(date, slot),
+    // Returned, so the save stays pending until the date shows the new choices.
+    onSuccess: (_slot, { date }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: dayOptionsQueryOptions(date).queryKey }),
+        queryClient.invalidateQueries({ queryKey: dayQueryOptions(date).queryKey }),
+      ]),
   });
 }

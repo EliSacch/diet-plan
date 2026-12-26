@@ -7,14 +7,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { axiosFailure, axiosResponse } from "../test/http";
-import type { Day, DayOptions } from "../types/day";
+import type { Day, DayOptions, DaySlot } from "../types/day";
 import {
   dayOptionsQueryOptions,
   dayQueryOptions,
-  isDayOptionsQuery,
   useDay,
   useDayOptions,
   useSaveDay,
+  useSaveDaySlot,
 } from "./useDay";
 
 const pasta = {
@@ -36,6 +36,9 @@ const planDay: DayOptions = {
           options: [{ name: "Pasta", amount: 80, unit: "g", position: 0 }],
           custom_options: [],
           current: [],
+          choices: [],
+          overridden: false,
+          needs_review: false,
           multi_select: false,
         },
       ],
@@ -122,16 +125,6 @@ describe("useDayOptions", () => {
   });
 });
 
-describe("isDayOptionsQuery", () => {
-  it("matches only day options query keys", () => {
-    expect(isDayOptionsQuery({ queryKey: dayOptionsQueryOptions("2026-11-19").queryKey })).toBe(
-      true,
-    );
-    expect(isDayOptionsQuery({ queryKey: dayQueryOptions("2026-11-19").queryKey })).toBe(false);
-    expect(isDayOptionsQuery({ queryKey: ["diet-plan", "active"] })).toBe(false);
-  });
-});
-
 describe("useSaveDay", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -177,5 +170,50 @@ describe("useSaveDay", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(client.getQueryData(dayQueryOptions("2026-11-19").queryKey)).toEqual(cached);
+  });
+});
+
+describe("useSaveDaySlot", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const slot = { meal: "Pranzo", category: "Primi", choices: [] };
+
+  it("saves one category and refreshes only that date", async () => {
+    const put = vi
+      .spyOn(api, "put")
+      .mockResolvedValue(axiosResponse<DaySlot>({ ...slot, overridden: true }));
+
+    const { client, result } = renderWithClient(() => useSaveDaySlot());
+    for (const date of ["2026-11-19", "2026-11-20"]) {
+      client.setQueryData(dayOptionsQueryOptions(date).queryKey, planDay);
+      client.setQueryData(dayQueryOptions(date).queryKey, { date, choices: [] });
+    }
+    await act(() => result.current.mutateAsync({ date: "2026-11-19", ...slot }));
+
+    expect(put).toHaveBeenCalledWith("/api/days/2026-11-19/slot", slot);
+    const stale = (date: string) => [
+      client.getQueryState(dayOptionsQueryOptions(date).queryKey)?.isInvalidated,
+      client.getQueryState(dayQueryOptions(date).queryKey)?.isInvalidated,
+    ];
+    expect(stale("2026-11-19")).toEqual([true, true]);
+    expect(stale("2026-11-20")).toEqual([false, false]);
+  });
+
+  it("keeps the old data when the save fails", async () => {
+    vi.spyOn(api, "put").mockRejectedValue(axiosFailure(422, { code: "VALIDATION_ERROR" }));
+
+    const { client, result } = renderWithClient(() => useSaveDaySlot());
+    const { queryKey } = dayOptionsQueryOptions("2026-11-19");
+    client.setQueryData(queryKey, planDay);
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ date: "2026-11-19", ...slot }),
+      ).rejects.toBeInstanceOf(AxiosError);
+    });
+
+    expect(client.getQueryData(queryKey)).toEqual(planDay);
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(false);
   });
 });
