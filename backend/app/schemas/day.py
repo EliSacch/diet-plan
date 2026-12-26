@@ -61,15 +61,17 @@ class DaySlotInput(BaseModel):
 
     @model_validator(mode="after")
     def no_duplicate_choices(self) -> Self:
-        seen: set[tuple[str, float | None, str | None]] = set()
-        for choice in self.choices or []:
-            values = (choice.name, choice.amount, choice.unit)
-            if values in seen:
-                raise ValueError(
-                    f"{self.meal} / {self.category} has {choice.name} twice"
-                )
-            seen.add(values)
+        check_no_duplicates(self.meal, self.category, self.choices or [])
         return self
+
+
+def check_no_duplicates(meal: str, category: str, choices: list[SlotChoice]) -> None:
+    seen: set[tuple[str, float | None, str | None]] = set()
+    for choice in choices:
+        values = (choice.name, choice.amount, choice.unit)
+        if values in seen:
+            raise ValueError(f"{meal} / {category} has {choice.name} twice")
+        seen.add(values)
 
 
 class OptionValues(BaseModel):
