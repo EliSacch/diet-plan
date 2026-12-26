@@ -6,6 +6,7 @@ from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.diet.limits import MAX_OPTIONS_PER_CATEGORY
 from app.models.custom_option import CustomOption
 from app.models.day import DayOverride
 from app.models.diet import DietOption, DietPlan
@@ -131,6 +132,8 @@ def _with_empty_extras(plan_day: object) -> dict[str, object]:
                     **category,
                     "custom_options": [],
                     "current": [],
+                    "choices": [],
+                    "overridden": False,
                     "multi_select": False,
                 }
                 for category in meal["categories"]
@@ -776,6 +779,291 @@ def test_day_routes_reject_invalid_dates(client: TestClient, method: str) -> Non
 @pytest.mark.parametrize("method", ["get", "put"])
 def test_day_routes_require_a_session(client: TestClient, method: str) -> None:
     response = client.request(method, _day_url(), json={"choices": []})
+
+    assert response.status_code == 401
+    assert response.json()["code"] == "UNAUTHORIZED"
+
+
+def _slot_url(target_date: date | str = MONDAY) -> str:
+    return f"{_day_url(target_date)}/slot"
+
+
+def _slot(choice: dict[str, object], *others: dict[str, object]) -> dict[str, object]:
+    return {
+        "meal": choice["meal"],
+        "category": choice["category"],
+        "choices": [_values(item) for item in (choice, *others)],
+    }
+
+
+def _values(choice: dict[str, object]) -> dict[str, object]:
+    return {key: choice[key] for key in ("name", "amount", "unit")}
+
+
+PRIMI = {"meal": "Pranzo", "category": "Primi"}
+RICE = {**PASTA, "name": "Riso", "amount": 70}
+
+
+def test_saving_a_category_returns_it_and_shows_it_in_the_options(
+    client: TestClient,
+) -> None:
+    _signed_in_with_plan(client)
+
+    saved = client.put(_slot_url(MONDAY), json=_slot(PASTA))
+
+    assert saved.status_code == 200
+    assert saved.json() == {**_slot(PASTA), "overridden": True}
+    primi = _category(client.get(_options_url(MONDAY)).json(), "Pranzo", "Primi")
+    assert primi["choices"] == [_values(PASTA)]
+    assert primi["overridden"] is True
+    assert primi["current"] == []
+
+
+def test_saving_a_category_leaves_the_others_and_other_dates_alone(
+    client: TestClient, database: Session
+) -> None:
+    _signed_in_with_plan(client)
+    for target_date in (MONDAY, NEXT_MONDAY):
+        saved = client.put(
+            _day_url(target_date), json={"choices": [DRINK, PASTA, SALAD]}
+        )
+        assert saved.status_code == 200
+
+    assert client.put(_slot_url(MONDAY), json=_slot(RICE)).status_code == 200
+
+    # The category keeps its place, because its row is updated.
+    assert client.get(_day_url(MONDAY)).json()["choices"] == [DRINK, RICE, SALAD]
+    assert client.get(_day_url(NEXT_MONDAY)).json()["choices"] == [
+        DRINK,
+        PASTA,
+        SALAD,
+    ]
+    assert len(database.scalars(select(DayOverride)).all()) == 6
+
+
+def test_a_category_can_have_several_choices_in_the_order_they_were_picked(
+    client: TestClient, database: Session
+) -> None:
+    _signed_in_with_plan(client)
+
+    saved = client.put(_slot_url(MONDAY), json=_slot(RICE, PASTA))
+
+    assert saved.status_code == 200
+    assert saved.json()["choices"] == [_values(RICE), _values(PASTA)]
+    primi = _category(client.get(_options_url(MONDAY)).json(), "Pranzo", "Primi")
+    assert primi["choices"] == [_values(RICE), _values(PASTA)]
+    assert primi["current"] == [_values(RICE)]
+    assert len(database.scalars(select(DayOverride)).all()) == 1
+
+
+def test_an_empty_list_clears_a_category_for_that_date(client: TestClient) -> None:
+    _signed_in_with_plan(client)
+    assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
+
+    cleared = client.put(_slot_url(MONDAY), json={**PRIMI, "choices": []})
+
+    assert cleared.status_code == 200
+    assert cleared.json() == {**PRIMI, "choices": [], "overridden": True}
+    primi = _category(client.get(_options_url(MONDAY)).json(), "Pranzo", "Primi")
+    assert primi["choices"] == []
+    assert primi["overridden"] is True
+    assert client.get(_day_url(MONDAY)).json()["choices"] == []
+
+
+def test_null_removes_what_was_saved_for_that_date(
+    client: TestClient, database: Session
+) -> None:
+    _signed_in_with_plan(client)
+    assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
+    assert client.put(_slot_url(MONDAY), json=_slot(DRINK)).status_code == 200
+
+    # The second reset has nothing left to remove.
+    for _ in range(2):
+        reset = client.put(_slot_url(MONDAY), json={**PRIMI, "choices": None})
+        assert reset.status_code == 200
+        assert reset.json() == {**PRIMI, "choices": [], "overridden": False}
+
+    primi = _category(client.get(_options_url(MONDAY)).json(), "Pranzo", "Primi")
+    assert primi["choices"] == []
+    assert primi["overridden"] is False
+    assert database.scalars(select(DayOverride.category)).all() == ["Bevande"]
+
+
+def test_saving_a_category_again_updates_when_it_was_saved(
+    client: TestClient, database: Session
+) -> None:
+    ada = _signed_in_user(client, database)
+    row = _choice(ada.id)
+    row.updated_at = datetime(2026, 11, 1, tzinfo=UTC)
+    database.add(row)
+    database.commit()
+
+    assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
+
+    saved_at = database.scalars(select(DayOverride.updated_at)).one()
+    assert saved_at.date() > date(2026, 11, 1)
+
+
+@pytest.mark.parametrize("choices", [[], None, [_values(PASTA)]])
+@pytest.mark.parametrize(
+    ("target_date", "meal", "category"),
+    [
+        (MONDAY, "Pranzo", "Secondi"),
+        (MONDAY, "Cena", "Primi"),
+        (TUESDAY, "Pranzo", "Primi"),
+        (WEDNESDAY, "Pranzo", "Primi"),
+    ],
+)
+def test_a_saved_category_must_be_in_the_plan_for_that_weekday(
+    client: TestClient,
+    database: Session,
+    target_date: date,
+    meal: str,
+    category: str,
+    choices: list[dict[str, object]] | None,
+) -> None:
+    _signed_in_with_plan(client)
+
+    response = client.put(
+        _slot_url(target_date),
+        json={"meal": meal, "category": category, "choices": choices},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert (
+        response.json()["detail"] == "Not a meal and category of the active diet plan"
+    )
+    assert database.scalars(select(DayOverride)).all() == []
+
+
+def test_saving_a_category_needs_an_active_plan(client: TestClient) -> None:
+    sign_in(client)
+
+    response = client.put(_slot_url(MONDAY), json=_slot(PASTA))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        PRIMI,
+        {**PRIMI, "choices": [_values(PASTA), _values(PASTA)]},
+        {**PRIMI, "choices": [{**_values(PASTA), "amount": 0}]},
+        {**PRIMI, "choices": [{**_values(PASTA), "name": ""}]},
+        {**PRIMI, "meal": "", "choices": []},
+        {
+            **PRIMI,
+            "choices": [
+                {"name": f"Pasta {index}"}
+                for index in range(MAX_OPTIONS_PER_CATEGORY + 1)
+            ],
+        },
+    ],
+    ids=[
+        "missing choices",
+        "same choice twice",
+        "zero amount",
+        "empty name",
+        "empty meal",
+        "too many choices",
+    ],
+)
+def test_an_invalid_category_save_keeps_the_saved_choices(
+    client: TestClient, body: dict[str, object]
+) -> None:
+    _signed_in_with_plan(client)
+    assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
+
+    response = client.put(_slot_url(MONDAY), json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+    assert client.get(_day_url(MONDAY)).json()["choices"] == [PASTA]
+
+
+def test_a_saved_category_can_be_changed_after_the_plan_drops_it(
+    client: TestClient,
+) -> None:
+    _signed_in_with_plan(client)
+    assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
+    assert (
+        client.post("/api/diet-plans", json=replacement_document()).status_code == 201
+    )
+
+    edited = client.put(_slot_url(MONDAY), json=_slot({**PASTA, "amount": 90}))
+
+    assert edited.status_code == 200
+    assert client.get(_day_url(MONDAY)).json()["choices"] == [{**PASTA, "amount": 90}]
+
+
+@pytest.mark.parametrize("choices", [[_values(PASTA)], [], None])
+def test_saving_a_category_never_changes_another_users_day(
+    client: TestClient, database: Session, choices: list[dict[str, object]] | None
+) -> None:
+    grace = _user(database, "grace@example.com")
+    database.add(_choice(grace.id, name="Riso", amount=70))
+    database.commit()
+    _signed_in_with_plan(client)
+
+    primi = _category(client.get(_options_url(MONDAY)).json(), "Pranzo", "Primi")
+    assert primi["choices"] == []
+    assert primi["overridden"] is False
+    response = client.put(_slot_url(MONDAY), json={**PRIMI, "choices": choices})
+
+    assert response.status_code == 200
+    grace_choices = database.scalars(
+        select(DayOverride.choices).where(DayOverride.user_id == grace.id)
+    ).all()
+    assert grace_choices == [[_values(RICE)]]
+
+
+def test_another_users_saved_category_does_not_make_it_available(
+    client: TestClient, database: Session
+) -> None:
+    grace = _user(database, "grace@example.com")
+    database.add(_choice(grace.id, category="Secondi"))
+    database.commit()
+    _signed_in_with_plan(client)
+
+    response = client.put(
+        _slot_url(MONDAY), json={**PRIMI, "category": "Secondi", "choices": []}
+    )
+
+    assert response.status_code == 422
+
+
+def test_a_failed_category_save_keeps_the_previous_choices(
+    client: TestClient, database: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _signed_in_with_plan(client)
+    assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
+
+    def fail_commit(self: Session) -> None:
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(Session, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        client.put(_slot_url(MONDAY), json=_slot(RICE))
+    monkeypatch.undo()
+
+    database.expire_all()
+    assert client.get(_day_url(MONDAY)).json()["choices"] == [PASTA]
+
+
+def test_saving_a_category_rejects_an_invalid_date(client: TestClient) -> None:
+    sign_in(client)
+
+    response = client.put(_slot_url("2026-02-30"), json=_slot(PASTA))
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_saving_a_category_requires_a_session(client: TestClient) -> None:
+    response = client.put(_slot_url(), json=_slot(PASTA))
 
     assert response.status_code == 401
     assert response.json()["code"] == "UNAUTHORIZED"
