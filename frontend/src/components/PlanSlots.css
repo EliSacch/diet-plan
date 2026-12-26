@@ -1,0 +1,108 @@
+.plan-slots {
+  --plan-slots-muted: color-mix(in srgb, var(--off-white) 65%, var(--black));
+
+  align-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.plan-slots-meal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.plan-slots-meal-title {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--plan-slots-muted);
+}
+
+.plan-slots-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--padding-sm) var(--padding-md);
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.4;
+  color: var(--text-h);
+  text-align: left;
+  background: color-mix(in srgb, var(--white) 6%, var(--black));
+  /* The border marks a control, so it needs 3:1 against the page. */
+  border: 1px solid color-mix(in srgb, var(--white) 45%, var(--black));
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.plan-slot:hover {
+  border-color: var(--primary);
+}
+
+.plan-slot-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-slot-label {
+  font-size: 0.85em;
+  color: var(--plan-slots-muted);
+}
+
+.plan-slot-empty {
+  position: relative;
+  color: var(--plan-slots-muted);
+}
+
+.plan-slot-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.plan-slot-changed {
+  font-size: 0.85em;
+  color: var(--primary);
+}
+
+.plan-slot svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-slot {
+    transition: none;
+  }
+}
