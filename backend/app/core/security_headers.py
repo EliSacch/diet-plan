@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 
 from starlette.datastructures import MutableHeaders
 
@@ -24,13 +24,35 @@ CONTENT_SECURITY_POLICY = "; ".join(
     ]
 )
 
+# FastAPI's docs pages load their scripts and styles from this CDN and start with an
+# inline script. ReDoc runs its search in a blob worker.
+DOCS_CDN = "https://cdn.jsdelivr.net"
+DOCS_CONTENT_SECURITY_POLICY = "; ".join(
+    [
+        CONTENT_SECURITY_POLICY.replace(
+            "script-src 'self'", f"script-src 'self' 'unsafe-inline' {DOCS_CDN}"
+        ).replace(
+            "style-src 'self' 'unsafe-inline'",
+            f"style-src 'self' 'unsafe-inline' {DOCS_CDN}",
+        ),
+        "worker-src 'self' blob:",
+    ]
+)
+
 PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=()"
 HSTS_VALUE = "max-age=63072000; includeSubDomains"
 
 
 class SecurityHeadersMiddleware:
-    def __init__(self, app: Callable, *, enable_hsts: bool | None = None) -> None:
+    def __init__(
+        self,
+        app: Callable,
+        *,
+        enable_hsts: bool | None = None,
+        docs_paths: Collection[str] = (),
+    ) -> None:
         self.app = app
+        self.docs_paths = frozenset(docs_paths)
         self.enable_hsts = (
             settings.cookie_secure if enable_hsts is None else enable_hsts
         )
@@ -40,10 +62,16 @@ class SecurityHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
+        content_security_policy = (
+            DOCS_CONTENT_SECURITY_POLICY
+            if scope["path"] in self.docs_paths
+            else CONTENT_SECURITY_POLICY
+        )
+
         async def send_with_headers(message: dict) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+                headers["Content-Security-Policy"] = content_security_policy
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
                 headers["X-Frame-Options"] = "DENY"

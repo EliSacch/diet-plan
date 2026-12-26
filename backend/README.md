@@ -27,7 +27,7 @@ The API is build using FastAPI
 
 API endpoints are documented at http://localhost:8000/docs or http://localhost:8000/redoc
 
-These endoints are provided by FastAPI
+These endpoints are provided by FastAPI and only exist when `DEBUG` is on. They load their scripts from `cdn.jsdelivr.net`, so they need an internet connection, and they are the only pages with a looser Content Security Policy.
 
 ## Response format
 
