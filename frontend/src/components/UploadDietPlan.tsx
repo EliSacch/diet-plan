@@ -9,6 +9,7 @@ import {
   useActiveDietPlan,
 } from "../hooks/useActiveDietPlan";
 import { useToast } from "../hooks/useToast";
+import { refreshPlanOptions } from "../hooks/useWeeklyPlan";
 import { t } from "../i18n";
 import Button from "./Button";
 
@@ -62,6 +63,7 @@ export default function UploadDietPlan() {
       const controller = new AbortController();
       abortRef.current = controller;
       await uploadDietPlan(selected, { signal: controller.signal, onProgress: setProgress });
+      void refreshPlanOptions(queryClient);
       return queryClient.fetchQuery(activeDietPlanQueryOptions());
     },
     onSuccess: () => {

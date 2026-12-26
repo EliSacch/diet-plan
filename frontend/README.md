@@ -169,6 +169,8 @@ yarn format
 
 `src/api/client.ts` creates one Axios instance with `withCredentials: true`, so the browser sends the session cookie. Functions in `src/api` call that instance. Reads use `useQuery` and pass its `AbortSignal` into Axios, so the request cancels when the query is dropped. Writes use `useMutation`. `App` holds one `QueryClient` inside `QueryClientProvider`. An Axios error whose body is a problem is mapped to a catalog message with `messageForProblem`.
 
+The options of every date and every weekday are cached under `planOptionsQueryKey`. Saving a weekly choice, changing a custom option, or uploading a diet refreshes all of them, because each can change several days.
+
 The session query is the exception. A `401` means there is no session, so that query returns `null` and the status is signed out. Other failed requests surface as an error.
 
 [Back to the top](#frontend)

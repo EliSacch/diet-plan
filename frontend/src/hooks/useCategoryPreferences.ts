@@ -1,9 +1,9 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { listCategoryPreferences, setCategoryPreference } from "../api/category-preferences";
+import { planOptionsQueryKey } from "../api/queryKeys";
 import type { CategoryPreference } from "../types/category-preference";
 import type { DayOptions } from "../types/day";
-import { isDayOptionsQuery } from "./useDay";
 
 export const categoryPreferencesQueryKey = ["category-preferences"] as const;
 
@@ -45,15 +45,15 @@ export function useSetCategoryPreference() {
   return useMutation({
     mutationFn: (preference: CategoryPreference) => setCategoryPreference(preference),
     onMutate: async (preference) => {
-      await queryClient.cancelQueries({ predicate: isDayOptionsQuery });
+      await queryClient.cancelQueries({ queryKey: planOptionsQueryKey });
       await queryClient.cancelQueries({ queryKey: categoryPreferencesQueryKey });
       const previous = queryClient.getQueriesData<DayOptions | null>({
-        predicate: isDayOptionsQuery,
+        queryKey: planOptionsQueryKey,
       });
       const previousPreferences = queryClient.getQueryData<CategoryPreference[]>(
         categoryPreferencesQueryKey,
       );
-      queryClient.setQueriesData<DayOptions | null>({ predicate: isDayOptionsQuery }, (options) =>
+      queryClient.setQueriesData<DayOptions | null>({ queryKey: planOptionsQueryKey }, (options) =>
         withPreference(options, preference),
       );
       queryClient.setQueryData<CategoryPreference[]>(categoryPreferencesQueryKey, (current) =>
