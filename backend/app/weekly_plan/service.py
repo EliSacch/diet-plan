@@ -1,6 +1,6 @@
 from datetime import UTC, date, datetime
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import ColumnElement, Select, and_, delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
@@ -15,8 +15,9 @@ from app.days.slots import (
 )
 from app.diet.service import active_plan_day
 from app.models.day import WeeklyDefault
+from app.models.diet import DietOption, DietPlan
 from app.schemas.day import DayOptions, OptionValues
-from app.schemas.weekly_plan import WeeklySlot, WeeklySlotInput
+from app.schemas.weekly_plan import InactiveChoices, WeeklySlot, WeeklySlotInput
 
 
 def get_weekly_options(db: Session, user_id: int, weekday: int) -> DayOptions:
@@ -40,35 +41,83 @@ def weekly_choices(
     db: Session, user_id: int, weekday: int, on: date | None = None
 ) -> dict[Slot, SavedChoices]:
     """Read the weekly plan in effect on a date, or the latest one without a date."""
-    latest = (
-        select(
-            WeeklyDefault.meal,
-            WeeklyDefault.category,
-            func.max(WeeklyDefault.valid_from).label("valid_from"),
-        )
-        .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
-        .group_by(WeeklyDefault.meal, WeeklyDefault.category)
-    )
+    conditions = [WeeklyDefault.weekday == weekday]
     if on is not None:
-        latest = latest.where(WeeklyDefault.valid_from <= on)
-    in_effect = latest.subquery()
+        conditions.append(WeeklyDefault.valid_from <= on)
     defaults = db.scalars(
-        select(WeeklyDefault)
-        .join(
-            in_effect,
-            and_(
-                WeeklyDefault.meal == in_effect.c.meal,
-                WeeklyDefault.category == in_effect.c.category,
-                WeeklyDefault.valid_from == in_effect.c.valid_from,
-            ),
-        )
-        .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
+        _latest_defaults(user_id, *conditions)
+        .where(WeeklyDefault.weekday == weekday)
         .order_by(WeeklyDefault.id)
     )
     return {
         (default.meal, default.category): SavedChoices.from_row(default)
         for default in defaults
     }
+
+
+def list_inactive_choices(db: Session, user_id: int) -> list[InactiveChoices]:
+    """List the weekly choices whose category the active diet doesn't have."""
+    in_active_diet = (
+        select(DietOption.id)
+        .join(DietPlan, DietPlan.id == DietOption.diet_plan_id)
+        .where(
+            DietPlan.user_id == user_id,
+            DietPlan.is_active.is_(True),
+            DietOption.day_index == WeeklyDefault.weekday,
+            DietOption.meal == WeeklyDefault.meal,
+            DietOption.category == WeeklyDefault.category,
+        )
+        .exists()
+    )
+    defaults = db.scalars(
+        _latest_defaults(user_id)
+        .where(~in_active_diet)
+        .order_by(WeeklyDefault.weekday, WeeklyDefault.id)
+    )
+    return [
+        InactiveChoices(
+            weekday=default.weekday,
+            meal=default.meal,
+            category=default.category,
+            choices=[OptionValues.model_validate(choice) for choice in default.choices],
+        )
+        for default in defaults
+        # An empty list means it was removed or cleared.
+        if default.choices
+    ]
+
+
+def _latest_defaults(
+    user_id: int, *conditions: ColumnElement[bool]
+) -> Select[WeeklyDefault]:
+    """Select the row with the latest valid_from for each weekday and category.
+
+    Only the rows that match the conditions are compared.
+    """
+    latest = (
+        select(
+            WeeklyDefault.weekday,
+            WeeklyDefault.meal,
+            WeeklyDefault.category,
+            func.max(WeeklyDefault.valid_from).label("valid_from"),
+        )
+        .where(WeeklyDefault.user_id == user_id, *conditions)
+        .group_by(WeeklyDefault.weekday, WeeklyDefault.meal, WeeklyDefault.category)
+        .subquery()
+    )
+    return (
+        select(WeeklyDefault)
+        .join(
+            latest,
+            and_(
+                WeeklyDefault.weekday == latest.c.weekday,
+                WeeklyDefault.meal == latest.c.meal,
+                WeeklyDefault.category == latest.c.category,
+                WeeklyDefault.valid_from == latest.c.valid_from,
+            ),
+        )
+        .where(WeeklyDefault.user_id == user_id)
+    )
 
 
 def save_weekly_slot(
@@ -80,15 +129,21 @@ def save_weekly_slot(
 
     try:
         wait_for_other_saves(db, user_id)
-        if (slot.meal, slot.category) not in plan_slots(db, user_id, weekday):
-            raise not_in_plan_error()
-
         same_slot = and_(
             WeeklyDefault.user_id == user_id,
             WeeklyDefault.weekday == weekday,
             WeeklyDefault.meal == slot.meal,
             WeeklyDefault.category == slot.category,
         )
+        if (slot.meal, slot.category) not in plan_slots(db, user_id, weekday):
+            # A category the diet dropped can only be cleared, and only if the weekly
+            # plan has it.
+            in_weekly_plan = db.scalar(
+                select(WeeklyDefault.id).where(same_slot).limit(1)
+            )
+            if slot.choices or in_weekly_plan is None:
+                raise not_in_plan_error()
+
         # A save applies from valid_from onwards, so it replaces that day's row and
         # any later one. A later one exists when the user moved to an earlier time
         # zone since the last save.
