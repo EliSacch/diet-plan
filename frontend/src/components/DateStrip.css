@@ -122,6 +122,17 @@
   text-transform: capitalize;
 }
 
+/* Muted, not disabled: text stays above 4.5:1 and the circle above 3:1. */
+.date-strip-day-past,
+.date-strip-day-past .date-strip-circle {
+  color: color-mix(in srgb, var(--white) 60%, var(--black));
+}
+
+.date-strip-day-past .date-strip-circle {
+  background: none;
+  border-color: color-mix(in srgb, var(--white) 40%, var(--black));
+}
+
 .date-strip-day[aria-current="date"] .date-strip-circle {
   color: var(--primary);
   border-color: color-mix(in srgb, var(--primary) 50%, transparent);

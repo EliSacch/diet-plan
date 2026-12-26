@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { addDays, parseIsoDate, shiftIsoDate, todayIso, toIsoDate, weekdayIndex } from "./date";
+import {
+  addDays,
+  parseIsoDate,
+  shiftIsoDate,
+  startOfPreviousWeek,
+  todayIso,
+  toIsoDate,
+  weekdayIndex,
+} from "./date";
 
 describe("toIsoDate", () => {
   it("formats the local calendar date with padding", () => {
@@ -59,6 +67,21 @@ describe("weekdayIndex", () => {
     ["2026-11-22", 6],
   ])("maps %s to 0-based Monday-first index %i", (iso, expected) => {
     expect(weekdayIndex(parseIsoDate(iso) as Date)).toBe(expected);
+  });
+});
+
+describe("startOfPreviousWeek", () => {
+  it.each([
+    ["a Monday", new Date(2026, 10, 16), "2026-11-09"],
+    ["a Thursday", new Date(2026, 10, 19), "2026-11-09"],
+    ["a Sunday", new Date(2026, 10, 22), "2026-11-09"],
+    ["just after New Year", new Date(2027, 0, 2), "2026-12-21"],
+  ])("returns the Monday of the week before %s", (_label, date, expected) => {
+    expect(toIsoDate(startOfPreviousWeek(date))).toBe(expected);
+  });
+
+  it("ignores the time of day", () => {
+    expect(startOfPreviousWeek(new Date(2026, 10, 19, 23, 30))).toEqual(new Date(2026, 10, 9));
   });
 });
 

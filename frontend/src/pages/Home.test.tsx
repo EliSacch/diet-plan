@@ -692,6 +692,34 @@ describe("Home", () => {
     expect(get).toHaveBeenCalledWith("/api/days/2026-11-19", expect.anything());
   });
 
+  it("goes back no further than the Monday of the previous week", async () => {
+    mockGet({ activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)) });
+
+    renderHome("/?date=2026-11-09");
+
+    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
+    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
+    expect(
+      within(drawer).getByRole<HTMLButtonElement>("button", { name: "Previous day" }).disabled,
+    ).toBe(true);
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+
+    expect(pressedDay()).toBe("Monday, November 9");
+    expect(dayButton("Previous day").disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Sunday, November 8" })).toBeNull();
+  });
+
+  it("opens today when the date query param is before the limit", async () => {
+    const get = mockGet({ activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)) });
+
+    renderHome("/?date=2026-11-08");
+
+    expect(await screen.findByText(en.labels.NO_CHOICES_FOR_DAY)).toBeTruthy();
+    expect(pressedDay()).toBe("Thursday, November 19");
+    expect(get).toHaveBeenCalledWith("/api/days/2026-11-19", expect.anything());
+    expect(get).not.toHaveBeenCalledWith("/api/days/2026-11-08", expect.anything());
+  });
+
   it("renders only the disabled date strip when the active plan has no days", async () => {
     mockGet({
       activePlan: () => Promise.resolve(axiosResponse<PlanDocument>({ days: [] })),

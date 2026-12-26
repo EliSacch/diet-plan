@@ -155,6 +155,41 @@ describe("DateStrip", () => {
     expect(focused()).toBe("Monday, November 2");
   });
 
+  it("leaves out days before the minimum date and stops the previous arrow and Home key there", () => {
+    const onChange = vi.fn<(isoDate: string) => void>();
+    const minDate = new Date(2026, 10, 9);
+    const previous = () => screen.getByRole<HTMLButtonElement>("button", { name: "Previous day" });
+    const { rerender } = render(
+      <DateStrip value="2026-11-10" onChange={onChange} minDate={minDate} />,
+    );
+
+    expect(days()[0]?.getAttribute("aria-label")).toBe("Monday, November 9");
+    expect(days()).toHaveLength(17);
+    fireEvent.click(previous());
+    expect(onChange).toHaveBeenCalledWith("2026-11-09");
+
+    rerender(<DateStrip value="2026-11-09" onChange={onChange} minDate={minDate} />);
+    expect(previous().disabled).toBe(true);
+
+    screen.getByRole("button", { pressed: true }).focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: "End" });
+    fireEvent.keyDown(document.activeElement as Element, { key: "Home" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Monday, November 9");
+  });
+
+  it("mutes only the days before today and keeps them selectable", () => {
+    const { onChange } = renderStrip({ value: "2026-11-19" });
+    const day = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+    const isMuted = (name: string) => day(name).classList.contains("date-strip-day-past");
+
+    expect(isMuted("Wednesday, November 18")).toBe(true);
+    expect(isMuted("Thursday, November 19")).toBe(false);
+    expect(isMuted("Friday, November 20")).toBe(false);
+
+    fireEvent.click(day("Wednesday, November 18"));
+    expect(onChange).toHaveBeenCalledWith("2026-11-18");
+  });
+
   it("uses the current locale", () => {
     setLocale("it");
     renderStrip({ value: "2026-11-16" });
