@@ -83,6 +83,7 @@ export const it = {
     SAVING: "Salvataggio…",
     SESSION_SIGNED_OUT: "Quel dispositivo è stato disconnesso.",
     SESSIONS: "Dispositivi connessi",
+    SET_UP_WEEKLY_PLAN: "Imposta il piano settimanale",
     SIGN_IN_WITH_GOOGLE: "Accedi con Google",
     SIGNED_OUT: "Sei uscito dal tuo account.",
     SIGNING_IN: "Accesso in corso…",
@@ -117,6 +118,9 @@ export const it = {
     UPLOADED: "caricato",
     UPLOADED_FILE: "File caricato",
     USE_WEEKLY_PLAN: "Usa il piano settimanale",
+    WEEKLY_PLAN: "Piano settimanale",
+    WEEKLY_PLAN_HINT: "Queste scelte si ripetono ogni settimana finché non le cambi.",
+    WEEKLY_PLAN_SAVED: "Il piano settimanale è stato salvato.",
     WELCOME_UPLOAD_MEAL_PLAN: "Ti diamo il benvenuto. Carica un piano alimentare per iniziare.",
   },
 } as const satisfies MessageCatalog;

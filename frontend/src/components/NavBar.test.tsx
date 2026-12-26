@@ -11,6 +11,7 @@ function renderAt(path: string) {
       <NavBar />
       <Routes>
         <Route path="/" element={<p>Home page</p>} />
+        <Route path="/weekly-plan" element={<p>Weekly plan page</p>} />
         <Route path="/diet-plan" element={<p>Diet plan page</p>} />
         <Route path="/profile" element={<p>Profile page</p>} />
       </Routes>
@@ -40,6 +41,13 @@ describe("NavBar", () => {
   it("navigates between pages", () => {
     renderAt("/");
 
+    fireEvent.click(screen.getByRole("link", { name: "Weekly plan" }));
+
+    expect(screen.getByText("Weekly plan page")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Weekly plan" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+
     fireEvent.click(screen.getByRole("link", { name: "My plan" }));
 
     expect(screen.getByText("Diet plan page")).toBeTruthy();
@@ -63,6 +71,7 @@ describe("NavBar", () => {
 
     expect(screen.getByRole("navigation", { name: "Navigazione principale" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Home" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Piano settimanale" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Il mio piano" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Profilo" })).toBeTruthy();
   });

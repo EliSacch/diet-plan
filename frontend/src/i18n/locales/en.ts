@@ -81,6 +81,7 @@ export const en = {
     SAVING: "Saving…",
     SESSION_SIGNED_OUT: "That device has been signed out.",
     SESSIONS: "Signed-in devices",
+    SET_UP_WEEKLY_PLAN: "Set up your weekly plan",
     SIGN_IN_WITH_GOOGLE: "Sign in with Google",
     SIGNED_OUT: "You've been signed out.",
     SIGNING_IN: "Signing in…",
@@ -115,6 +116,9 @@ export const en = {
     UPLOADED: "uploaded",
     UPLOADED_FILE: "Uploaded file",
     USE_WEEKLY_PLAN: "Use weekly plan",
+    WEEKLY_PLAN: "Weekly plan",
+    WEEKLY_PLAN_HINT: "These choices repeat every week until you change them.",
+    WEEKLY_PLAN_SAVED: "Your weekly plan has been saved.",
     WELCOME_UPLOAD_MEAL_PLAN: "Welcome. Upload a meal plan to get started.",
   },
 } as const;

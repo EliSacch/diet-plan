@@ -23,8 +23,8 @@ A backdrop may use a click handler without a key handler when Escape and a label
 ## Page
 
 - `document.documentElement.lang` matches the active catalog (`en` or `it`).
-- `document.title` names the screen. Sign-in, home, my plan, profile, 404, and 500 do not share one title.
-- Home, My plan, Profile, 404, and 500 each have one `h1` that names the page. On Home, My plan, and Profile that heading is clipped off screen for sighted users and stays available to screen readers. The sign-in screen uses the DietPlan wordmark as its `h1`. Sections use `h2`, then `h3`, without skipping a level.
+- `document.title` names the screen. Sign-in, home, weekly plan, my plan, profile, 404, and 500 do not share one title.
+- Home, Weekly plan, My plan, Profile, 404, and 500 each have one `h1` that names the page. On Home, Weekly plan, My plan, and Profile that heading is clipped off screen for sighted users and stays available to screen readers. The sign-in screen uses the DietPlan wordmark as its `h1`. Sections use `h2`, then `h3`, without skipping a level.
 - The main navigation is a `nav` with an accessible name. The current page sets `aria-current="page"`.
 - The current page is not indicated by color alone. Below 768px it still needs a second cue, such as the desktop pill, an underline, or a heavier weight.
 - Decorative images use `alt=""`. Decorative icons use `aria-hidden="true"`. An icon button has an accessible name.
