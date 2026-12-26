@@ -18,8 +18,8 @@ describe("RequireSession", () => {
     vi.restoreAllMocks();
   });
 
-  it("redirects /profile home when signed out", async () => {
-    window.history.pushState({}, "", "/profile");
+  it.each(["/profile", "/weekly-plan"])("redirects %s home when signed out", async (path) => {
+    window.history.pushState({}, "", path);
     vi.spyOn(api, "get").mockRejectedValue(axiosFailure(401, { code: "UNAUTHORIZED" }));
 
     render(<App />);

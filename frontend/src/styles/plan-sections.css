@@ -70,3 +70,18 @@ html:has(.plan-sections) {
   color: var(--text-h);
   background: var(--bg);
 }
+
+.plan-sections-note {
+  align-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  color: color-mix(in srgb, var(--off-white) 65%, var(--black));
+}
+
+.plan-sections-note a {
+  /* 24px is the smallest target allowed for a link. */
+  display: inline-block;
+  min-height: 24px;
+  color: var(--primary);
+}

@@ -8,11 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { ToastProvider } from "../context/ToastContext";
 import { setLocale } from "../i18n";
+import { createFakeServer, type FakeServerOptions } from "../test/fakeServer";
 import { axiosFailure, axiosResponse, deferred } from "../test/http";
-import type { CustomOption, CustomOptionInput } from "../types/custom-option";
-import type { CustomOptionValues, DayOptions, DaySlotInput, OptionValues } from "../types/day";
+import type { CustomOptionValues, OptionValues } from "../types/day";
 import type { PlanDocument } from "../types/diet-plan";
-import { parseIsoDate, weekdayIndex } from "../utils/date";
 import Home from "./Home";
 
 import { en } from "../i18n/locales/en";
@@ -99,83 +98,8 @@ const riso: OptionValues = { name: "Riso", amount: 70, unit: "g" };
 const pesce: OptionValues = { name: "Pesce", amount: 150, unit: "g" };
 const salmone: CustomOptionValues = { id: 7, name: "Salmone", amount: 120, unit: "g" };
 
-type FakeServerOptions = {
-  plan?: PlanDocument;
-  /** What the weekly plan has for every weekday, by category. */
-  weekly?: Record<string, OptionValues[]>;
-  customOptions?: CustomOption[];
-  multiSelect?: boolean;
-};
-
-/** Answers like the API, and remembers what was saved for each date. */
-function fakeServer({
-  plan: document = plan,
-  weekly = {},
-  customOptions = [],
-  multiSelect = false,
-}: FakeServerOptions = {}) {
-  const overrides = new Map<string, OptionValues[]>();
-  let custom = customOptions;
-
-  function options(date: string): DayOptions | undefined {
-    const planDay = document.days[weekdayIndex(parseIsoDate(date)!)];
-    if (planDay === undefined) {
-      return undefined;
-    }
-    return {
-      day: planDay.day,
-      meals: planDay.meals.map(({ meal, categories }) => ({
-        meal,
-        categories: categories.map((category) => {
-          const override = overrides.get(`${date}|${meal}|${category.category}`);
-          return {
-            ...category,
-            custom_options: custom.filter(
-              (option) => option.meal === meal && option.category === category.category,
-            ),
-            current: [],
-            choices: override ?? weekly[category.category] ?? [],
-            overridden: override !== undefined,
-            needs_review: false,
-            multi_select: multiSelect,
-          };
-        }),
-      })),
-    };
-  }
-
-  const get = vi.spyOn(api, "get").mockImplementation(async (url) => {
-    if (url === "/api/diet-plans/active") {
-      return axiosResponse(document);
-    }
-    const [, date = ""] = /^\/api\/days\/([^/]+)\/options$/.exec(url) ?? [];
-    const found = options(date);
-    if (found === undefined) {
-      throw axiosFailure(404, { code: "NOT_FOUND" });
-    }
-    return axiosResponse(found);
-  });
-  const put = vi.spyOn(api, "put").mockImplementation(async (url, body) => {
-    const [, date] = /^\/api\/days\/([^/]+)\/slot$/.exec(url)!;
-    const { meal, category, choices } = body as DaySlotInput;
-    const key = `${date}|${meal}|${category}`;
-    if (choices === null) {
-      overrides.delete(key);
-    } else {
-      overrides.set(key, choices);
-    }
-    return axiosResponse({ meal, category, choices: choices ?? [], overridden: choices !== null });
-  });
-  const post = vi.spyOn(api, "post").mockImplementation(async (_url, body) => {
-    const created = { id: custom.length + 1, ...(body as CustomOptionInput) };
-    custom = [...custom, created];
-    return axiosResponse(created);
-  });
-  const remove = vi.spyOn(api, "delete").mockImplementation(async (url) => {
-    custom = custom.filter((option) => url !== `/api/custom-options/${option.id}`);
-    return axiosResponse("");
-  });
-  return { get, put, post, remove };
+function fakeServer(options: Partial<FakeServerOptions> = {}) {
+  return createFakeServer({ plan, ...options });
 }
 
 /** Answers the active plan, and the day's options with `options`. */
@@ -365,6 +289,26 @@ describe("Home", () => {
     cleanup();
     renderHome("/?date=2026-11-23");
     expect(await screen.findByRole("button", { name: "Primi Pasta 80 g" })).toBeTruthy();
+  });
+
+  it("links an empty day to its weekday in the weekly plan", async () => {
+    fakeServer({ plan: fullWeekPlan });
+    renderHome("/?date=2026-11-20");
+
+    const link = await screen.findByRole("link", { name: en.labels.SET_UP_WEEKLY_PLAN });
+    expect(link.getAttribute("href")).toBe("/weekly-plan?weekday=4");
+    expect(screen.getByText(en.labels.NO_CHOICES_FOR_DAY)).toBeTruthy();
+  });
+
+  it.each([
+    ["with a choice", "/", { Primi: [pasta] }],
+    ["in the past, which the weekly plan can't change", "/?date=2026-11-18", {}],
+  ])("does not link a day %s", async (_label, path, weekly) => {
+    fakeServer({ plan: fullWeekPlan, weekly });
+    renderHome(path);
+
+    expect(await box("Primi")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: en.labels.SET_UP_WEEKLY_PLAN })).toBeNull();
   });
 
   it("goes back to the weekly plan", async () => {

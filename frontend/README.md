@@ -171,6 +171,8 @@ yarn format
 
 The options of every date and every weekday are cached under `planOptionsQueryKey`. Saving a weekly choice, changing a custom option, or uploading a diet refreshes all of them, because each can change several days.
 
+`EditablePlanSlots` shows the categories of a date on Home and of a weekday on Weekly plan, and saves one category at a time. A save on Home changes that date only. A save on Weekly plan sends the browser's date as `valid_from`, and changes that weekday from then on.
+
 The session query is the exception. A `401` means there is no session, so that query returns `null` and the status is signed out. Other failed requests surface as an error.
 
 [Back to the top](#frontend)
