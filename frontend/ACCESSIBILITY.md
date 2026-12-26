@@ -33,7 +33,7 @@ A backdrop may use a click handler without a key handler when Escape and a label
 
 - Every action works with the keyboard. Drag and drop has a button that does the same job.
 - Focus is visible. Do not remove `:focus-visible` without a replacement that meets 3:1 against the adjacent color.
-- A dialog traps Tab and Shift+Tab, closes on Escape unless closing is disabled, and returns focus to the control that opened it. The confirm modal uses a native `dialog`. The day planner drawer does the same in `Drawer.tsx`. Page content outside the drawer is `inert`, except a confirm `dialog` opened on top of it.
+- A dialog traps Tab and Shift+Tab, closes on Escape unless closing is disabled, and returns focus to the control that opened it. The confirm modal uses a native `dialog`. The category panel does the same in `Drawer.tsx`. Page content outside the drawer is `inert`, except the toasts and a confirm `dialog` opened on top of it.
 - A focused control is not covered by a sticky header, a sticky action bar, or a dialog backdrop. Scroll containers with sticky layers set `scroll-padding` so the focused control clears them.
 - Target size is at least 24 by 24 CSS pixels. Prefer 44 by 44 for primary controls.
 
@@ -42,6 +42,7 @@ A backdrop may use a click handler without a key handler when Escape and a label
 - Every input has a visible label tied with `htmlFor`, or an accessible name that contains the visible text.
 - A control’s accessible name contains the text the user sees. The “Multiple” switch shows “Multiple” (`"Multipla"` in Italian). That word is part of the name, together with the category, for example `Multiple, Primi`.
 - Icon-only buttons name the action and the thing it acts on when more than one is on the page. `Dismiss: Day saved` rather than `Dismiss` alone.
+- A category box names its category and its choices, or “Not selected” in place of the dash, and says when it was changed for the day. For example `Primi Pasta 80 g Changed for this day`.
 - The day strip exposes one tab stop, the selected day. Left and Right move focus to the previous and next available day, skipping days the plan does not cover. Home and End move to the first and last available day. Enter or Space selects the focused day. Moving focus does not change the selected day. Each day button exposes its pressed state, and today sets `aria-current="date"`.
 
 ## Forms and errors

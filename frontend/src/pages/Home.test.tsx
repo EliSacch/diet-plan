@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
@@ -10,7 +10,7 @@ import { ToastProvider } from "../context/ToastContext";
 import { setLocale } from "../i18n";
 import { axiosFailure, axiosResponse, deferred } from "../test/http";
 import type { CustomOption, CustomOptionInput } from "../types/custom-option";
-import type { Day, DayChoice, DayOptions } from "../types/day";
+import type { CustomOptionValues, DayOptions, DaySlotInput, OptionValues } from "../types/day";
 import type { PlanDocument } from "../types/diet-plan";
 import { parseIsoDate, weekdayIndex } from "../utils/date";
 import Home from "./Home";
@@ -74,77 +74,117 @@ const fullWeekPlan: PlanDocument = {
   ),
 };
 
-const riso: DayChoice = {
-  meal: "Pranzo",
-  category: "Primi",
-  name: "Riso",
-  amount: 70,
-  unit: "g",
+const twoCategoryPlan: PlanDocument = {
+  days: [
+    {
+      day: "Lunedì",
+      meals: [
+        {
+          meal: "Pranzo",
+          categories: [
+            { category: "Primi", options: [{ name: "Pasta", amount: 80, unit: "g", position: 0 }] },
+            {
+              category: "Frutta",
+              options: [{ name: "Mela", amount: 150, unit: "g", position: 0 }],
+            },
+          ],
+        },
+      ],
+    },
+  ],
 };
 
-const pesce: DayChoice = {
-  meal: "Cena",
-  category: "Secondi",
-  name: "Pesce",
-  amount: 150,
-  unit: "g",
+const pasta: OptionValues = { name: "Pasta", amount: 80, unit: "g" };
+const riso: OptionValues = { name: "Riso", amount: 70, unit: "g" };
+const pesce: OptionValues = { name: "Pesce", amount: 150, unit: "g" };
+const salmone: CustomOptionValues = { id: 7, name: "Salmone", amount: 120, unit: "g" };
+
+type FakeServerOptions = {
+  plan?: PlanDocument;
+  /** What the weekly plan has for every weekday, by category. */
+  weekly?: Record<string, OptionValues[]>;
+  customOptions?: CustomOption[];
+  multiSelect?: boolean;
 };
 
-const pasta: DayChoice = {
-  meal: "Pranzo",
-  category: "Primi",
-  name: "Pasta",
-  amount: 80,
-  unit: "g",
-};
+/** Answers like the API, and remembers what was saved for each date. */
+function fakeServer({
+  plan: document = plan,
+  weekly = {},
+  customOptions = [],
+  multiSelect = false,
+}: FakeServerOptions = {}) {
+  const overrides = new Map<string, OptionValues[]>();
+  let custom = customOptions;
 
-function dayOptionsFrom(source: PlanDocument, date: string): DayOptions | undefined {
-  const planDay = source.days[weekdayIndex(parseIsoDate(date)!)];
-  if (planDay === undefined) {
-    return undefined;
-  }
-  return {
-    day: planDay.day,
-    meals: planDay.meals.map((meal) => ({
-      meal: meal.meal,
-      categories: meal.categories.map((category) => ({
-        ...category,
-        custom_options: [],
-        current: [],
-        choices: [],
-        overridden: false,
-        needs_review: false,
-        multi_select: false,
+  function options(date: string): DayOptions | undefined {
+    const planDay = document.days[weekdayIndex(parseIsoDate(date)!)];
+    if (planDay === undefined) {
+      return undefined;
+    }
+    return {
+      day: planDay.day,
+      meals: planDay.meals.map(({ meal, categories }) => ({
+        meal,
+        categories: categories.map((category) => {
+          const override = overrides.get(`${date}|${meal}|${category.category}`);
+          return {
+            ...category,
+            custom_options: custom.filter(
+              (option) => option.meal === meal && option.category === category.category,
+            ),
+            current: [],
+            choices: override ?? weekly[category.category] ?? [],
+            overridden: override !== undefined,
+            needs_review: false,
+            multi_select: multiSelect,
+          };
+        }),
       })),
-    })),
-  };
+    };
+  }
+
+  const get = vi.spyOn(api, "get").mockImplementation(async (url) => {
+    if (url === "/api/diet-plans/active") {
+      return axiosResponse(document);
+    }
+    const [, date = ""] = /^\/api\/days\/([^/]+)\/options$/.exec(url) ?? [];
+    const found = options(date);
+    if (found === undefined) {
+      throw axiosFailure(404, { code: "NOT_FOUND" });
+    }
+    return axiosResponse(found);
+  });
+  const put = vi.spyOn(api, "put").mockImplementation(async (url, body) => {
+    const [, date] = /^\/api\/days\/([^/]+)\/slot$/.exec(url)!;
+    const { meal, category, choices } = body as DaySlotInput;
+    const key = `${date}|${meal}|${category}`;
+    if (choices === null) {
+      overrides.delete(key);
+    } else {
+      overrides.set(key, choices);
+    }
+    return axiosResponse({ meal, category, choices: choices ?? [], overridden: choices !== null });
+  });
+  const post = vi.spyOn(api, "post").mockImplementation(async (_url, body) => {
+    const created = { id: custom.length + 1, ...(body as CustomOptionInput) };
+    custom = [...custom, created];
+    return axiosResponse(created);
+  });
+  const remove = vi.spyOn(api, "delete").mockImplementation(async (url) => {
+    custom = custom.filter((option) => url !== `/api/custom-options/${option.id}`);
+    return axiosResponse("");
+  });
+  return { get, put, post, remove };
 }
 
-function mockGet({
-  activePlan = () => Promise.resolve(axiosResponse<PlanDocument>(plan)),
-  day = (date: string) => Promise.resolve(axiosResponse<Day>({ date, choices: [] })),
-  options = (date: string) => {
-    const found = dayOptionsFrom(plan, date);
-    return found === undefined
-      ? Promise.reject(axiosFailure(404, { code: "NOT_FOUND" }))
-      : Promise.resolve(axiosResponse(found));
-  },
-}: {
-  activePlan?: () => Promise<AxiosResponse>;
-  day?: (date: string) => Promise<AxiosResponse>;
-  options?: (date: string) => Promise<AxiosResponse>;
-} = {}) {
-  return vi.spyOn(api, "get").mockImplementation((url: string) => {
-    if (url === "/api/diet-plans/active") {
-      return activePlan();
-    }
-    const [, optionsDate] = /^\/api\/days\/([^/]+)\/options$/.exec(url) ?? [];
-    if (optionsDate !== undefined) {
-      return options(optionsDate);
-    }
-    const [, date = ""] = /^\/api\/days\/([^/]+)$/.exec(url) ?? [];
-    return day(date);
-  });
+/** Answers the active plan, and the day's options with `options`. */
+function mockOptions(options: () => Promise<AxiosResponse>) {
+  return vi
+    .spyOn(api, "get")
+    .mockImplementation((url) =>
+      url === "/api/diet-plans/active" ? Promise.resolve(axiosResponse(plan)) : options(),
+    );
 }
 
 function CurrentUrl() {
@@ -167,6 +207,7 @@ function renderHome(path = "/") {
         <Route path="/" element={<Home />} />
       </Routes>
       <CurrentUrl />
+      <Link to="/?date=2026-11-16">Previous date link</Link>
     </MemoryRouter>,
     { wrapper: Wrapper },
   );
@@ -174,6 +215,21 @@ function renderHome(path = "/") {
 
 function dayButton(name: string) {
   return screen.getByRole<HTMLButtonElement>("button", { name });
+}
+
+function box(category: string) {
+  return screen.findByRole("button", { name: new RegExp(`^${category} `) });
+}
+
+async function openPanel(category: string) {
+  const opener = await box(category);
+  opener.focus();
+  fireEvent.click(opener);
+  return within(screen.getByRole("dialog", { name: category }));
+}
+
+function toastVariant(message: string) {
+  return screen.getByText(message).closest("[data-variant]")?.getAttribute("data-variant");
 }
 
 function pressedDay() {
@@ -207,9 +263,7 @@ describe("Home", () => {
   });
 
   it("shows the upload button when there is no active plan", async () => {
-    const get = mockGet({
-      activePlan: () => Promise.reject(axiosFailure(404, { code: "NOT_FOUND" })),
-    });
+    const get = vi.spyOn(api, "get").mockRejectedValue(axiosFailure(404, { code: "NOT_FOUND" }));
 
     renderHome();
 
@@ -225,9 +279,7 @@ describe("Home", () => {
   });
 
   it("shows the catalog message when the active plan request fails", async () => {
-    mockGet({
-      activePlan: () => Promise.reject(axiosFailure(500, { code: "INTERNAL_ERROR" })),
-    });
+    vi.spyOn(api, "get").mockRejectedValue(axiosFailure(500, { code: "INTERNAL_ERROR" }));
 
     renderHome();
 
@@ -237,445 +289,243 @@ describe("Home", () => {
     );
   });
 
-  it("selects today and shows today's picked options", async () => {
-    mockGet({
-      activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)),
-      day: (date) => Promise.resolve(axiosResponse<Day>({ date, choices: [pasta] })),
-    });
+  it("selects today and shows a box for each category", async () => {
+    fakeServer({ plan: fullWeekPlan, weekly: { Primi: [pasta] } });
 
     renderHome();
 
-    expect(await screen.findByText("Pasta 80 g")).toBeTruthy();
+    expect((await box("Primi")).textContent).toContain("Pasta 80 g");
     expect(screen.getByRole("heading", { name: en.labels.HOME, level: 1 })).toBeTruthy();
-    expect(pressedDay()).toBe("Thursday, November 19");
     expect(screen.getByRole("heading", { level: 2, name: "Pranzo" })).toBeTruthy();
-    expect(screen.queryByText("Primi")).toBeNull();
-    expect(screen.getByRole("button", { name: en.labels.EDIT })).toBeTruthy();
+    expect(pressedDay()).toBe("Thursday, November 19");
+    expect(currentUrl()).toBe("/");
   });
 
-  it("disables unavailable weekdays, falls back to the latest available day, and switches days fluidly", async () => {
-    const get = mockGet({
-      day: (date) =>
-        Promise.resolve(
-          axiosResponse<Day>({
-            date,
-            choices: date === "2026-11-17" ? [pesce] : [riso],
-          }),
-        ),
-    });
+  it("shows several choices in one box, and a dash without choices", async () => {
+    fakeServer({ plan: fullWeekPlan, weekly: { Primi: [pasta, riso] } });
+    renderHome();
+    expect((await box("Primi")).textContent).toContain("Pasta 80 g, Riso 70 g");
+
+    cleanup();
+    fakeServer({ plan: fullWeekPlan });
+    renderHome();
+    expect(await screen.findByRole("button", { name: "Primi Not selected" })).toBeTruthy();
+  });
+
+  it("disables unavailable weekdays and falls back to the latest available day", async () => {
+    const { get } = fakeServer();
 
     renderHome();
 
-    expect(await screen.findByText("Pesce 150 g")).toBeTruthy();
+    expect(await box("Secondi")).toBeTruthy();
     expect(pressedDay()).toBe("Tuesday, November 17");
     expect(dayButton("Monday, November 16").disabled).toBe(false);
     expect(dayButton("Wednesday, November 18").disabled).toBe(true);
-    expect(get).toHaveBeenCalledWith("/api/days/2026-11-17", expect.anything());
-
-    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
-
-    expect(currentUrl()).toBe("/?date=2026-11-16");
-    expect(pressedDay()).toBe("Monday, November 16");
-    expect(await screen.findByText("Riso 70 g")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
-    expect(currentUrl()).toBe("/?date=2026-11-17");
-  });
-
-  it("clears the date query param when returning to today", async () => {
-    mockGet({
-      activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)),
-      day: (date) =>
-        Promise.resolve(
-          axiosResponse<Day>({ date, choices: date === "2026-11-20" ? [riso] : [pasta] }),
-        ),
-    });
-
-    renderHome();
-
-    expect(await screen.findByText("Pasta 80 g")).toBeTruthy();
-    expect(currentUrl()).toBe("/");
-
-    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
-    expect(currentUrl()).toBe("/?date=2026-11-20");
-    expect(await screen.findByText("Riso 70 g")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
-    expect(currentUrl()).toBe("/");
-    expect(await screen.findByText("Pasta 80 g")).toBeTruthy();
-  });
-
-  it("opens the planner drawer, saves the day, keeps it open, and steps days", async () => {
-    const saved: Day = { date: "2026-11-17", choices: [pesce] };
-    mockGet({
-      day: (date) =>
-        Promise.resolve(axiosResponse<Day>({ date, choices: date === "2026-11-16" ? [riso] : [] })),
-    });
-    const put = vi.spyOn(api, "put").mockResolvedValue(axiosResponse(saved));
-
-    renderHome();
-
-    expect(await screen.findByText(en.labels.NO_CHOICES_FOR_DAY)).toBeTruthy();
-    expect(pressedDay()).toBe("Tuesday, November 17");
-
-    fireEvent.click(screen.getByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    expect(within(drawer).getByText("Tuesday, November 17")).toBeTruthy();
-
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    fireEvent.click(within(drawer).getByRole("radio", { name: "Pesce 150 g" }));
-    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
-
-    expect(await screen.findByText(en.labels.DAY_SAVED)).toBeTruthy();
-    expect(put).toHaveBeenCalledWith("/api/days/2026-11-17", { choices: [pesce] });
-    expect(screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY })).toBeTruthy();
-    await waitFor(() =>
-      expect(within(drawer).getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(
-        true,
-      ),
-    );
-
-    fireEvent.click(within(drawer).getByRole("button", { name: "Previous day" }));
-    expect(within(drawer).getByText("Monday, November 16")).toBeTruthy();
-    expect(pressedDay()).toBe("Monday, November 16");
-
-    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await screen.findByText("Riso 70 g")).toBeTruthy();
-  });
-
-  it("opens the planner drawer from Edit and shows an error toast when saving fails", async () => {
-    mockGet({
-      day: (date) => Promise.resolve(axiosResponse<Day>({ date, choices: [pesce] })),
-    });
-    vi.spyOn(api, "put").mockRejectedValue(axiosFailure(422, { code: "VALIDATION_ERROR" }));
-
-    renderHome();
-
-    expect(await screen.findByText("Pesce 150 g")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: en.labels.EDIT }));
-
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    cleanup();
-    mockGet({
-      day: (date) => Promise.resolve(axiosResponse<Day>({ date, choices: [riso] })),
-    });
-    vi.spyOn(api, "put").mockRejectedValue(axiosFailure(422, { code: "VALIDATION_ERROR" }));
-
-    renderHome("/?date=2026-11-16");
-    expect(await screen.findByText("Riso 70 g")).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: en.labels.EDIT }));
-    const mondayDrawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(mondayDrawer).findByRole("button", { name: /^Primi/ }));
-    fireEvent.click(within(mondayDrawer).getByRole("radio", { name: "Pasta 80 g" }));
-    fireEvent.click(within(mondayDrawer).getByRole("button", { name: "Save" }));
-
-    expect(
-      (await screen.findByText(en.errors.VALIDATION_ERROR))
-        .closest("[data-variant]")
-        ?.getAttribute("data-variant"),
-    ).toBe("error");
-    expect(
-      within(mondayDrawer).getByRole<HTMLInputElement>("radio", { name: "Pasta 80 g" }).checked,
-    ).toBe(true);
-    expect(
-      within(mondayDrawer).getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled,
-    ).toBe(false);
-  });
-
-  it("requests the day's options only once the planner opens", async () => {
-    const get = mockGet();
-
-    renderHome();
-
-    expect(await screen.findByText(en.labels.NO_CHOICES_FOR_DAY)).toBeTruthy();
-    expect(get).not.toHaveBeenCalledWith("/api/days/2026-11-17/options", expect.anything());
-
-    fireEvent.click(screen.getByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    expect(within(drawer).getByRole("status", { name: "Loading your day…" })).toBeTruthy();
-    expect(await within(drawer).findByRole("button", { name: /^Secondi/ })).toBeTruthy();
     expect(get).toHaveBeenCalledWith("/api/days/2026-11-17/options", expect.anything());
   });
 
-  it("builds the planner from the day's options rather than the plan document", async () => {
-    const tuesday: DayOptions = {
-      day: "Martedì",
-      meals: [
-        {
-          meal: "Merenda",
-          categories: [
-            {
-              category: "Frutta",
-              options: [{ name: "Mela", amount: 150, unit: "g", position: 0 }],
-              custom_options: [],
-              current: [],
-              choices: [],
-              overridden: false,
-              needs_review: false,
-              multi_select: false,
-            },
-          ],
-        },
-      ],
-    };
-    mockGet({ options: () => Promise.resolve(axiosResponse(tuesday)) });
-
+  it("switches days, and clears the date query param when returning to today", async () => {
+    fakeServer({ plan: fullWeekPlan });
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
+    await box("Primi");
 
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    expect(await within(drawer).findByRole("button", { name: /^Frutta/ })).toBeTruthy();
-    expect(within(drawer).queryByRole("button", { name: /^Secondi/ })).toBeNull();
+    fireEvent.click(dayButton("Next day"));
+    expect(currentUrl()).toBe("/?date=2026-11-20");
+    expect(pressedDay()).toBe("Friday, November 20");
+    expect(await box("Primi")).toBeTruthy();
+
+    fireEvent.click(dayButton("Previous day"));
+    expect(currentUrl()).toBe("/");
+    expect(pressedDay()).toBe("Thursday, November 19");
   });
 
-  it("saves an edited amount for the selected day only", async () => {
-    const edited: DayChoice = { ...pesce, amount: 180 };
-    mockGet({
-      day: (date) => Promise.resolve(axiosResponse<Day>({ date, choices: [pesce] })),
-    });
-    const put = vi
-      .spyOn(api, "put")
-      .mockResolvedValue(axiosResponse<Day>({ date: "2026-11-17", choices: [edited] }));
+  it("changes one category for one date, and still shows it after a reload", async () => {
+    const { put } = fakeServer({ weekly: { Primi: [pasta] } });
+    renderHome("/?date=2026-11-16");
 
-    renderHome();
-    expect(await screen.findByText("Pesce 150 g")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: en.labels.EDIT }));
-
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    fireEvent.click(within(drawer).getByRole("button", { name: en.labels.EDIT_PICK }));
-    fireEvent.change(within(drawer).getByRole("spinbutton", { name: en.labels.AMOUNT }), {
-      target: { value: "180" },
-    });
-    fireEvent.click(within(drawer).getByRole("button", { name: en.labels.APPLY }));
-    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    const panel = await openPanel("Primi");
+    expect(panel.getByText("Pranzo · Only for Monday, November 16")).toBeTruthy();
+    fireEvent.click(panel.getByRole("radio", { name: "Riso 70 g" }));
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
 
     expect(await screen.findByText(en.labels.DAY_SAVED)).toBeTruthy();
-    expect(put).toHaveBeenCalledExactlyOnceWith("/api/days/2026-11-17", { choices: [edited] });
-  });
-
-  it("adds a custom option, selects it, and offers it again on another day", async () => {
-    const stored: CustomOption[] = [];
-    mockGet({
-      day: (date) => Promise.resolve(axiosResponse<Day>({ date, choices: [] })),
-      options: (date) => {
-        const found = dayOptionsFrom(plan, date)!;
-        for (const meal of found.meals) {
-          for (const category of meal.categories) {
-            category.custom_options = stored
-              .filter(
-                (option) => option.meal === meal.meal && option.category === category.category,
-              )
-              .map(({ id, name, amount, unit }) => ({ id, name, amount, unit }));
-          }
-        }
-        return Promise.resolve(axiosResponse(found));
-      },
-    });
-    const post = vi.spyOn(api, "post").mockImplementation((_url, body) => {
-      const created = { id: stored.length + 1, ...(body as CustomOptionInput) };
-      stored.push(created);
-      return Promise.resolve(axiosResponse(created));
-    });
-    const farro: DayChoice = {
+    expect(put).toHaveBeenCalledExactlyOnceWith("/api/days/2026-11-16/slot", {
       meal: "Pranzo",
       category: "Primi",
-      name: "Pasta di farro",
-      amount: 70,
-      unit: "g",
-    };
-    const put = vi
-      .spyOn(api, "put")
-      .mockResolvedValue(axiosResponse<Day>({ date: "2026-11-16", choices: [farro] }));
+      choices: [riso],
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const changed = screen.getByRole("button", { name: "Primi Riso 70 g Changed for this day" });
+    expect(document.activeElement).toBe(changed);
 
+    cleanup();
     renderHome("/?date=2026-11-16");
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Primi/ }));
-    fireEvent.click(within(drawer).getByRole("button", { name: en.labels.ADD_CUSTOM_OPTION }));
-    fireEvent.change(within(drawer).getByLabelText(en.labels.NAME), {
-      target: { value: "Pasta di farro" },
+    expect((await box("Primi")).textContent).toContain("Riso 70 g");
+
+    cleanup();
+    renderHome("/?date=2026-11-23");
+    expect(await screen.findByRole("button", { name: "Primi Pasta 80 g" })).toBeTruthy();
+  });
+
+  it("goes back to the weekly plan", async () => {
+    const { put } = fakeServer({ weekly: { Secondi: [pesce] } });
+    renderHome();
+    const panel = await openPanel("Secondi");
+    fireEvent.click(panel.getByRole("radio", { name: en.labels.NOT_SELECTED }));
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
+    expect(
+      await screen.findByRole("button", { name: "Secondi Not selected Changed for this day" }),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const reopened = await openPanel("Secondi");
+    fireEvent.click(reopened.getByRole("button", { name: en.labels.USE_WEEKLY_PLAN }));
+
+    expect(await screen.findByRole("button", { name: "Secondi Pesce 150 g" })).toBeTruthy();
+    expect(put).toHaveBeenLastCalledWith("/api/days/2026-11-17/slot", {
+      meal: "Cena",
+      category: "Secondi",
+      choices: null,
     });
-    fireEvent.change(within(drawer).getByLabelText(en.labels.AMOUNT), {
-      target: { value: "70" },
-    });
-    fireEvent.change(within(drawer).getByLabelText(en.labels.UNIT), { target: { value: "g" } });
-    fireEvent.click(within(drawer).getByRole("button", { name: en.labels.ADD }));
+  });
+
+  it("keeps the panel and its picks when saving fails", async () => {
+    const { put } = fakeServer();
+    put.mockRejectedValue(axiosFailure(422, { code: "VALIDATION_ERROR" }));
+    renderHome();
+    const panel = await openPanel("Secondi");
+
+    fireEvent.click(panel.getByRole("radio", { name: "Pesce 150 g" }));
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
+
+    await screen.findByText(en.errors.VALIDATION_ERROR);
+    expect(toastVariant(en.errors.VALIDATION_ERROR)).toBe("error");
+    expect(panel.getByRole<HTMLInputElement>("radio", { name: "Pesce 150 g" }).checked).toBe(true);
+    expect(panel.getByRole<HTMLButtonElement>("button", { name: en.labels.SAVE }).disabled).toBe(
+      false,
+    );
+  });
+
+  it("reports a failed save after moving to another date, and closes the panel", async () => {
+    const { put } = fakeServer();
+    const request = deferred<AxiosResponse>();
+    put.mockReturnValue(request.promise);
+    renderHome();
+    const panel = await openPanel("Secondi");
+    fireEvent.click(panel.getByRole("radio", { name: "Pesce 150 g" }));
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
+
+    // The page behind the panel is inert, but the browser's back button still changes the date.
+    fireEvent.click(screen.getByText("Previous date link"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    request.reject(axiosFailure(500, { code: "INTERNAL_ERROR" }));
+
+    expect(await screen.findByText(en.errors.INTERNAL_ERROR)).toBeTruthy();
+  });
+
+  it("leaves another panel open when an earlier save ends", async () => {
+    const { put } = fakeServer({ plan: twoCategoryPlan });
+    const request = deferred<AxiosResponse>();
+    put.mockReturnValue(request.promise);
+    renderHome("/?date=2026-11-16");
+    const panel = await openPanel("Primi");
+    fireEvent.click(panel.getByRole("radio", { name: "Pasta 80 g" }));
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
+    fireEvent.click(panel.getByRole("button", { name: en.labels.CLOSE }));
+    fireEvent.click(screen.getByRole("button", { name: en.labels.DISCARD }));
+    await openPanel("Frutta");
+
+    request.resolve(axiosResponse({}));
+
+    expect(await screen.findByText(en.labels.DAY_SAVED)).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Frutta" })).toBeTruthy();
+  });
+
+  it("adds a custom option, selects it, and offers it on another date", async () => {
+    const { post, put } = fakeServer();
+    renderHome("/?date=2026-11-16");
+    const panel = await openPanel("Primi");
+    fireEvent.click(panel.getByRole("button", { name: en.labels.ADD_CUSTOM_OPTION }));
+    fireEvent.change(panel.getByLabelText(en.labels.NAME), { target: { value: "Farro" } });
+    fireEvent.click(panel.getByRole("button", { name: en.labels.ADD }));
 
     expect(await screen.findByText(en.labels.CUSTOM_OPTION_ADDED)).toBeTruthy();
-    expect(post).toHaveBeenCalledWith("/api/custom-options", farro);
-    const added = await within(drawer).findByRole<HTMLInputElement>("radio", {
-      name: "Pasta di farro 70 g Custom option",
+    const farro = { name: "Farro", amount: null, unit: null };
+    expect(post).toHaveBeenCalledWith("/api/custom-options", {
+      meal: "Pranzo",
+      category: "Primi",
+      ...farro,
     });
-    expect(added.checked).toBe(true);
-
-    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    expect(await panel.findByRole("button", { name: "Delete Farro" })).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
     expect(await screen.findByText(en.labels.DAY_SAVED)).toBeTruthy();
-    expect(put).toHaveBeenCalledWith("/api/days/2026-11-16", { choices: [farro] });
-    await waitFor(() =>
-      expect(within(drawer).getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(
-        true,
-      ),
-    );
+    expect(put.mock.calls[0]?.[1]).toMatchObject({ choices: [farro] });
 
-    fireEvent.click(within(drawer).getByRole("button", { name: "Next day" }));
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    expect(within(drawer).queryByRole("img", { name: en.labels.CUSTOM_OPTION })).toBeNull();
-
-    fireEvent.click(within(drawer).getByRole("button", { name: "Next day" }));
-    expect(within(drawer).getByText("Monday, November 23")).toBeTruthy();
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Primi/ }));
-    const offered = within(drawer).getByRole<HTMLInputElement>("radio", {
-      name: "Pasta di farro 70 g Custom option",
-    });
-    expect(offered.checked).toBe(false);
-  });
-
-  it.each([
-    ["a duplicate", axiosFailure(409, { code: "CONFLICT" }), en.labels.CUSTOM_OPTION_EXISTS],
-    [
-      "an invalid option",
-      axiosFailure(422, { code: "VALIDATION_ERROR" }),
-      en.errors.VALIDATION_ERROR,
-    ],
-  ])("keeps the add form open and explains %s", async (_label, failure, message) => {
-    mockGet();
-    vi.spyOn(api, "post").mockRejectedValue(failure);
-
-    renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    fireEvent.click(within(drawer).getByRole("button", { name: en.labels.ADD_CUSTOM_OPTION }));
-    fireEvent.change(within(drawer).getByLabelText(en.labels.NAME), {
-      target: { value: "Pesce" },
-    });
-    fireEvent.click(within(drawer).getByRole("button", { name: en.labels.ADD }));
-
+    cleanup();
+    renderHome("/?date=2026-11-23");
+    const other = await openPanel("Primi");
     expect(
-      (await screen.findByText(message)).closest("[data-variant]")?.getAttribute("data-variant"),
-    ).toBe("error");
-    expect(within(drawer).getByRole("form", { name: en.labels.ADD_CUSTOM_OPTION })).toBeTruthy();
-    await waitFor(() =>
-      expect(
-        within(drawer).getByRole<HTMLButtonElement>("button", { name: en.labels.ADD }).disabled,
-      ).toBe(false),
-    );
+      other.getByRole<HTMLInputElement>("radio", { name: "Farro Custom option" }).checked,
+    ).toBe(false);
   });
 
-  it("deletes a custom option from the planner and refreshes the options", async () => {
-    const withSalmone = dayOptionsFrom(plan, "2026-11-17")!;
-    withSalmone.meals[0]!.categories[0]!.custom_options = [
-      { id: 7, name: "Salmone", amount: 120, unit: "g" },
-    ];
-    let optionsResponse = withSalmone;
-    const get = mockGet({ options: () => Promise.resolve(axiosResponse(optionsResponse)) });
-    const remove = vi.spyOn(api, "delete").mockImplementation(() => {
-      optionsResponse = dayOptionsFrom(plan, "2026-11-17")!;
-      return Promise.resolve(axiosResponse(""));
+  it("deletes a custom option and stops offering it", async () => {
+    const { remove } = fakeServer({
+      customOptions: [{ meal: "Cena", category: "Secondi", ...salmone }],
     });
-
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    fireEvent.click(within(drawer).getByRole("button", { name: "Delete Salmone 120 g" }));
+    const panel = await openPanel("Secondi");
+
+    fireEvent.click(panel.getByRole("button", { name: "Delete Salmone 120 g" }));
     fireEvent.click(
       within(screen.getByRole("dialog", { name: en.labels.DELETE_CUSTOM_OPTION_TITLE })).getByRole(
         "button",
-        { name: "Delete" },
+        { name: en.labels.DELETE },
       ),
     );
 
     expect(await screen.findByText(en.labels.CUSTOM_OPTION_DELETED)).toBeTruthy();
     expect(remove).toHaveBeenCalledWith("/api/custom-options/7");
-    await waitFor(() =>
-      expect(
-        within(drawer).queryByRole("radio", { name: "Salmone 120 g Custom option" }),
-      ).toBeNull(),
-    );
-    expect(get.mock.calls.filter(([url]) => url === "/api/days/2026-11-17/options")).toHaveLength(
-      2,
-    );
+    await waitFor(() => expect(panel.queryByRole("radio", { name: /^Salmone/ })).toBeNull());
   });
 
-  it("shows an error toast when deleting a custom option fails", async () => {
-    const withSalmone = dayOptionsFrom(plan, "2026-11-17")!;
-    withSalmone.meals[0]!.categories[0]!.custom_options = [
-      { id: 7, name: "Salmone", amount: 120, unit: "g" },
-    ];
-    mockGet({ options: () => Promise.resolve(axiosResponse(withSalmone)) });
-    vi.spyOn(api, "delete").mockRejectedValue(axiosFailure(404, { code: "NOT_FOUND" }));
+  it.each([
+    ["adding", "post", axiosFailure(422, { code: "VALIDATION_ERROR" }), en.errors.VALIDATION_ERROR],
+    ["deleting", "delete", axiosFailure(404, { code: "NOT_FOUND" }), en.errors.NOT_FOUND],
+  ] as const)(
+    "shows an error when %s a custom option fails",
+    async (_label, method, failure, message) => {
+      fakeServer({ customOptions: [{ meal: "Cena", category: "Secondi", ...salmone }] });
+      vi.spyOn(api, method).mockRejectedValue(failure);
+      renderHome();
+      const panel = await openPanel("Secondi");
 
-    renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    fireEvent.click(await within(drawer).findByRole("button", { name: /^Secondi/ }));
-    fireEvent.click(within(drawer).getByRole("button", { name: "Delete Salmone 120 g" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: en.labels.DELETE_CUSTOM_OPTION_TITLE })).getByRole(
-        "button",
-        { name: "Delete" },
-      ),
-    );
+      if (method === "post") {
+        fireEvent.click(panel.getByRole("button", { name: en.labels.ADD_CUSTOM_OPTION }));
+        fireEvent.change(panel.getByLabelText(en.labels.NAME), { target: { value: "Tofu" } });
+        fireEvent.click(panel.getByRole("button", { name: en.labels.ADD }));
+      } else {
+        fireEvent.click(panel.getByRole("button", { name: "Delete Salmone 120 g" }));
+        fireEvent.click(screen.getByRole("button", { name: en.labels.DELETE }));
+      }
 
-    expect(
-      (await screen.findByText(en.errors.NOT_FOUND))
-        .closest("[data-variant]")
-        ?.getAttribute("data-variant"),
-    ).toBe("error");
-    expect(within(drawer).getByRole("radio", { name: "Salmone 120 g Custom option" })).toBeTruthy();
-  });
-
-  it("shows a message in the planner when the plan has no options for the day", async () => {
-    mockGet({ options: () => Promise.reject(axiosFailure(404, { code: "NOT_FOUND" })) });
-
-    renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    expect(await within(drawer).findByText(en.labels.NO_OPTIONS_FOR_DAY)).toBeTruthy();
-  });
-
-  it("shows the catalog message in the planner when the options request fails", async () => {
-    mockGet({ options: () => Promise.reject(axiosFailure(500, { code: "INTERNAL_ERROR" })) });
-
-    renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    expect(await within(drawer).findByRole("alert")).toHaveProperty(
-      "textContent",
-      en.errors.INTERNAL_ERROR,
-    );
-  });
+      await screen.findByText(message);
+      expect(toastVariant(message)).toBe("error");
+      expect(panel.getByRole("radio", { name: /^Salmone/ })).toBeTruthy();
+    },
+  );
 
   it("shows the date strip and a loading indicator while the day is loading", async () => {
-    mockGet({
-      activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)),
-      day: () => deferred<AxiosResponse>().promise,
-    });
+    mockOptions(() => deferred<AxiosResponse>().promise);
 
     renderHome();
 
     expect(await screen.findByRole("status", { name: "Loading your day…" })).toBeTruthy();
-    expect(pressedDay()).toBe("Thursday, November 19");
-    expect(screen.getByRole("button", { name: "Next day" })).toBeTruthy();
+    expect(pressedDay()).toBe("Tuesday, November 17");
   });
 
   it("shows the catalog message when the day request fails", async () => {
-    mockGet({
-      day: () => Promise.reject(axiosFailure(500, { code: "INTERNAL_ERROR" })),
-    });
+    mockOptions(() => Promise.reject(axiosFailure(500, { code: "INTERNAL_ERROR" })));
 
     renderHome();
 
@@ -683,62 +533,50 @@ describe("Home", () => {
       "textContent",
       en.errors.INTERNAL_ERROR,
     );
-    expect(screen.getByRole("button", { name: "Next day" })).toBeTruthy();
+    expect(dayButton("Next day")).toBeTruthy();
   });
 
-  it("falls back to today when the date query param is invalid", async () => {
-    const get = mockGet({
-      activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)),
-    });
+  it("says so when the plan has no options for the day", async () => {
+    mockOptions(() => Promise.reject(axiosFailure(404, { code: "NOT_FOUND" })));
 
-    renderHome("/?date=not-a-date");
+    renderHome();
 
-    expect(await screen.findByText(en.labels.NO_CHOICES_FOR_DAY)).toBeTruthy();
+    expect(await screen.findByText(en.labels.NO_OPTIONS_FOR_DAY)).toBeTruthy();
+  });
+
+  it.each([
+    ["invalid", "/?date=not-a-date"],
+    ["before the limit", "/?date=2026-11-08"],
+  ])("opens today when the date query param is %s", async (_label, path) => {
+    const { get } = fakeServer({ plan: fullWeekPlan });
+
+    renderHome(path);
+
+    expect(await box("Primi")).toBeTruthy();
     expect(pressedDay()).toBe("Thursday, November 19");
-    expect(get).toHaveBeenCalledWith("/api/days/2026-11-19", expect.anything());
+    expect(get.mock.calls.map(([url]) => url)).toEqual([
+      "/api/diet-plans/active",
+      "/api/days/2026-11-19/options",
+    ]);
   });
 
   it("goes back no further than the Monday of the previous week", async () => {
-    mockGet({ activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)) });
+    fakeServer({ plan: fullWeekPlan });
 
     renderHome("/?date=2026-11-09");
 
-    fireEvent.click(await screen.findByRole("button", { name: en.labels.PLAN_THIS_DAY }));
-    const drawer = screen.getByRole("dialog", { name: en.labels.PLAN_THIS_DAY });
-    expect(
-      within(drawer).getByRole<HTMLButtonElement>("button", { name: "Previous day" }).disabled,
-    ).toBe(true);
-    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
-
+    expect(await box("Primi")).toBeTruthy();
     expect(pressedDay()).toBe("Monday, November 9");
     expect(dayButton("Previous day").disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Sunday, November 8" })).toBeNull();
   });
 
-  it("opens today when the date query param is before the limit", async () => {
-    const get = mockGet({ activePlan: () => Promise.resolve(axiosResponse(fullWeekPlan)) });
-
-    renderHome("/?date=2026-11-08");
-
-    expect(await screen.findByText(en.labels.NO_CHOICES_FOR_DAY)).toBeTruthy();
-    expect(pressedDay()).toBe("Thursday, November 19");
-    expect(get).toHaveBeenCalledWith("/api/days/2026-11-19", expect.anything());
-    expect(get).not.toHaveBeenCalledWith("/api/days/2026-11-08", expect.anything());
-  });
-
-  it("renders only the disabled date strip when the active plan has no days", async () => {
-    mockGet({
-      activePlan: () => Promise.resolve(axiosResponse<PlanDocument>({ days: [] })),
-    });
+  it("disables every date when the active plan has no days", async () => {
+    fakeServer({ plan: { days: [] } });
 
     renderHome();
 
-    expect(await screen.findByRole("button", { name: "Next day" })).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.queryByRole("status", { name: "Loading your day…" })).toBeNull(),
-    );
+    expect(await screen.findByText(en.labels.NO_OPTIONS_FOR_DAY)).toBeTruthy();
     expect(dayButton("Thursday, November 19").disabled).toBe(true);
-    expect(screen.queryByText(en.labels.NO_CHOICES_FOR_DAY)).toBeNull();
-    expect(screen.queryByRole("button", { name: en.labels.EDIT })).toBeNull();
   });
 });
