@@ -17,7 +17,7 @@ export default function PlanSlots({ meals, onSelect }: PlanSlotsProps) {
         <section key={meal} className="plan-slots-meal">
           <h2 className="plan-slots-meal-title">{meal}</h2>
           <ul className="plan-slots-list">
-            {categories.map(({ category, choices, overridden }) => (
+            {categories.map(({ category, choices, overridden, needs_review }) => (
               <li key={category}>
                 {/* The spaces keep the parts apart in the button's accessible name. */}
                 <button
@@ -38,6 +38,9 @@ export default function PlanSlots({ meals, onSelect }: PlanSlotsProps) {
                     )}{" "}
                     {overridden ? (
                       <span className="plan-slot-changed">{t("CHANGED_FOR_THIS_DAY")}</span>
+                    ) : null}{" "}
+                    {needs_review ? (
+                      <span className="plan-slot-review">{t("NOT_IN_CURRENT_DIET")}</span>
                     ) : null}
                   </span>
                   <svg

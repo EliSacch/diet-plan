@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setLocale } from "../i18n";
 import {
   addDays,
   parseIsoDate,
@@ -8,6 +9,7 @@ import {
   todayIso,
   toIsoDate,
   weekdayIndex,
+  weekdayName,
 } from "./date";
 
 describe("toIsoDate", () => {
@@ -95,5 +97,16 @@ describe("todayIso", () => {
     vi.setSystemTime(new Date(2026, 10, 19, 23, 30));
 
     expect(todayIso()).toBe("2026-11-19");
+  });
+});
+
+describe("weekdayName", () => {
+  afterEach(() => setLocale("en"));
+
+  it("names the weekday in the current language, from Monday", () => {
+    expect([weekdayName(0), weekdayName(6)]).toEqual(["Monday", "Sunday"]);
+
+    setLocale("it");
+    expect([weekdayName(0), weekdayName(6)]).toEqual(["lunedì", "domenica"]);
   });
 });

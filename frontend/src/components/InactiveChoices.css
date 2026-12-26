@@ -1,0 +1,75 @@
+.inactive-choices {
+  position: relative;
+  align-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 600px;
+  min-width: 0;
+}
+
+/* It stays on the page to take the focus after the last row, without the gap above it. */
+.inactive-choices:not(:has(section)) {
+  margin-top: calc(-1 * var(--spacing-lg));
+}
+
+.inactive-choices section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding-top: var(--padding-lg);
+  border-top: 1px solid color-mix(in srgb, var(--white) 10%, transparent);
+}
+
+.inactive-choices h2 {
+  margin: 0;
+}
+
+.inactive-choices-hint,
+.inactive-choice-label {
+  color: color-mix(in srgb, var(--off-white) 65%, var(--black));
+}
+
+.inactive-choices ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+  margin: var(--margin-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inactive-choices li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+}
+
+.inactive-choice-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inactive-choice-label {
+  font-size: 0.85em;
+}
+
+/* Italian weekdays are lower case. */
+.inactive-choice-label::first-letter {
+  text-transform: uppercase;
+}
+
+.inactive-choices .btn {
+  flex: none;
+}
+
+/* Only for screen readers. */
+.inactive-choices-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}

@@ -95,6 +95,11 @@
   color: var(--primary);
 }
 
+.plan-slot-review {
+  font-size: 0.85em;
+  color: var(--warning);
+}
+
 .plan-slot svg {
   flex: none;
   width: 20px;

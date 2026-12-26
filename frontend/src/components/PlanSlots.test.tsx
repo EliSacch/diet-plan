@@ -71,6 +71,16 @@ describe("PlanSlots", () => {
       slot("Primi", { overridden: true }),
       "Primi Not selected Changed for this day",
     ],
+    [
+      "a choice from an older diet",
+      slot("Primi", { choices: [pasta], needs_review: true }),
+      "Primi Pasta 80 g Not in your current diet",
+    ],
+    [
+      "a change for the day from an older diet",
+      slot("Primi", { choices: [pasta], overridden: true, needs_review: true }),
+      "Primi Pasta 80 g Changed for this day Not in your current diet",
+    ],
   ])("names the box with its category and %s", (_label, category, name) => {
     renderSlots([{ meal: "Pranzo", categories: [category] }]);
 

@@ -169,6 +169,38 @@ describe("CategorySelectDrawer", () => {
     });
   });
 
+  describe("with a choice from an older diet", () => {
+    const flagged = primi({ choices: [orzo], current: [orzo], needs_review: true });
+    const outdatedName = `Orzo ${en.labels.NOT_IN_CURRENT_DIET}`;
+
+    it("marks only that option", () => {
+      renderDrawer(flagged);
+
+      expect(radio(outdatedName).checked).toBe(true);
+      expect(screen.getAllByText(en.labels.NOT_IN_CURRENT_DIET)).toHaveLength(1);
+    });
+
+    it("can be saved as it is, and closed without a warning", () => {
+      const { onSave, onClose } = renderDrawer(flagged);
+
+      fireEvent.click(button(en.labels.SAVE));
+      expect(onSave).toHaveBeenCalledExactlyOnceWith([orzo]);
+
+      fireEvent.keyDown(screen.getByRole("dialog", { name: "Primi" }), { key: "Escape" });
+      expect(discardPrompt()).toBeNull();
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("can be replaced", () => {
+      const { onSave } = renderDrawer(flagged);
+
+      fireEvent.click(radio("Pasta 80 g"));
+      fireEvent.click(button(en.labels.SAVE));
+
+      expect(onSave).toHaveBeenCalledExactlyOnceWith([pasta]);
+    });
+  });
+
   describe("with several choices", () => {
     it("saves them in the order they are listed", () => {
       const { onSave } = renderDrawer(primi({ multi_select: true }));
