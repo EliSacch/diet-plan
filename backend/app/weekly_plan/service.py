@@ -1,4 +1,3 @@
-from collections.abc import Sequence
 from datetime import UTC, date, datetime
 
 from sqlalchemy import and_, delete, func, select
@@ -6,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.days.slots import (
+    Slot,
     build_options,
     not_in_plan_error,
     plan_day_for,
@@ -19,13 +19,46 @@ from app.schemas.weekly_plan import WeeklySlot, WeeklySlotInput
 
 def get_weekly_options(db: Session, user_id: int, weekday: int) -> DayOptions:
     plan_day = plan_day_for(db, user_id, weekday)
-    choices_by_slot = {
+    # Not compared with the server's date: a user ahead of UTC can have saved with
+    # tomorrow's date, and must see that choice now.
+    choices_by_slot = weekly_choices(db, user_id, weekday)
+    return build_options(db, user_id, plan_day, choices_by_slot, overridden=set())
+
+
+def weekly_choices(
+    db: Session, user_id: int, weekday: int, on: date | None = None
+) -> dict[Slot, list[OptionValues]]:
+    """Read the weekly plan in effect on a date, or the latest one without a date."""
+    latest = (
+        select(
+            WeeklyDefault.meal,
+            WeeklyDefault.category,
+            func.max(WeeklyDefault.valid_from).label("valid_from"),
+        )
+        .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
+        .group_by(WeeklyDefault.meal, WeeklyDefault.category)
+    )
+    if on is not None:
+        latest = latest.where(WeeklyDefault.valid_from <= on)
+    in_effect = latest.subquery()
+    defaults = db.scalars(
+        select(WeeklyDefault)
+        .join(
+            in_effect,
+            and_(
+                WeeklyDefault.meal == in_effect.c.meal,
+                WeeklyDefault.category == in_effect.c.category,
+                WeeklyDefault.valid_from == in_effect.c.valid_from,
+            ),
+        )
+        .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
+    )
+    return {
         (default.meal, default.category): [
             OptionValues.model_validate(choice) for choice in default.choices
         ]
-        for default in _latest_defaults(db, user_id, weekday)
+        for default in defaults
     }
-    return build_options(db, user_id, plan_day, choices_by_slot, overridden=set())
 
 
 def save_weekly_slot(
@@ -76,35 +109,6 @@ def save_weekly_slot(
         choices=[OptionValues.model_validate(value) for value in values],
         valid_from=slot.valid_from,
     )
-
-
-def _latest_defaults(
-    db: Session, user_id: int, weekday: int
-) -> Sequence[WeeklyDefault]:
-    # Not compared with the server's date: a user ahead of UTC can have saved with
-    # tomorrow's date, and must see that choice now.
-    latest = (
-        select(
-            WeeklyDefault.meal,
-            WeeklyDefault.category,
-            func.max(WeeklyDefault.valid_from).label("valid_from"),
-        )
-        .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
-        .group_by(WeeklyDefault.meal, WeeklyDefault.category)
-        .subquery()
-    )
-    return db.scalars(
-        select(WeeklyDefault)
-        .join(
-            latest,
-            and_(
-                WeeklyDefault.meal == latest.c.meal,
-                WeeklyDefault.category == latest.c.category,
-                WeeklyDefault.valid_from == latest.c.valid_from,
-            ),
-        )
-        .where(WeeklyDefault.user_id == user_id, WeeklyDefault.weekday == weekday)
-    ).all()
 
 
 def _today() -> date:

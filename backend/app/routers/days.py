@@ -22,11 +22,12 @@ def read_day_options(
 
     - options: the diet plan options.
     - custom_options: the user's custom options for that meal and category.
-    - current: the choices saved for this date that match neither list, for
-      example after an amount was edited. Otherwise empty.
-    - choices: everything saved for this date, in the order it was picked.
-    - overridden: whether the category was saved for this date. It is true with
+    - choices: the ones saved for this date, or else the ones the weekly plan had
+      in effect on that date.
+    - overridden: whether the category was changed for this date. It is true with
       no choices when the category was cleared.
+    - current: the choices that match neither options nor custom_options, for
+      example after an amount was edited. Otherwise empty.
     - multi_select: whether the category allows more than one choice.
 
     Without an active plan or when the plan has no entry for that weekday, this
@@ -77,7 +78,10 @@ def put_day_slot(
 
     - A list of choices replaces the ones saved for that meal and category.
     - An empty list clears the category for this date.
-    - null removes what was saved for this date.
+    - null goes back to the weekly plan.
+
+    Choices equal to the weekly plan, in any order, are not saved as a change for
+    this date, so overridden is false and the date keeps following the weekly plan.
 
     The meal and category must exist for that weekday in the active diet plan, or
     already be saved for this date. As when saving a whole day, the name, amount
