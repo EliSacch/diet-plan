@@ -18,6 +18,7 @@ from app.routers.days import router as days_router
 from app.routers.diet_plans import router as diet_plans_router
 from app.routers.profile import router as profile_router
 from app.routers.sessions import router as sessions_router
+from app.routers.weekly_plan import router as weekly_plan_router
 
 
 @asynccontextmanager
@@ -60,6 +61,7 @@ app.include_router(profile_router)
 app.include_router(sessions_router)
 app.include_router(diet_plans_router)
 app.include_router(days_router)
+app.include_router(weekly_plan_router)
 app.include_router(custom_options_router)
 app.include_router(category_preferences_router)
 
