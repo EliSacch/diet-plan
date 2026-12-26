@@ -33,7 +33,7 @@ The React Compiler is not enabled on this template because of its impact on dev 
 
 Requirements are in [ACCESSIBILITY.md](ACCESSIBILITY.md). `yarn lint` enforces the jsx-a11y rules and fails CI as `frontend lint` on every pull request.
 
-The day strip on the home page shows 31 days. Only the selected day is a Tab stop. Tab moves to that day, and the next Tab leaves the strip.
+The day strip on the home page shows up to 15 days either side of the selected day, and starts no earlier than the Monday of the previous week. A `?date=` before that Monday opens today. The limit is only in the frontend: the API still accepts older dates. Only the selected day is a Tab stop. Tab moves to that day, and the next Tab leaves the strip.
 
 Inside the strip, Left and Right move focus to the previous and next available day, skipping days the plan does not cover. Home and End move to the first and last available day. Enter or Space selects the focused day. Moving focus does not change the selected day.
 

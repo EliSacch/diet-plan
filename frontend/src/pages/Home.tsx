@@ -12,7 +12,14 @@ import PageLayout from "../layouts/PageLayout";
 import type { CustomOptionInput } from "../types/custom-option";
 import type { DayChoice } from "../types/day";
 import type { PlanDocument } from "../types/diet-plan";
-import { addDays, parseIsoDate, todayIso, toIsoDate, weekdayIndex } from "../utils/date";
+import {
+  addDays,
+  parseIsoDate,
+  startOfPreviousWeek,
+  todayIso,
+  toIsoDate,
+  weekdayIndex,
+} from "../utils/date";
 
 import DailyChoices from "../components/DailyChoices";
 import DateStrip from "../components/DateStrip";
@@ -22,8 +29,10 @@ import NoDietPlan from "../components/NoDietPlan";
 
 import "../styles/plan-sections.css";
 
-function resolveSelectedDate(param: string | null, dayCount: number) {
-  let candidate = (param === null ? null : parseIsoDate(param)) ?? parseIsoDate(todayIso())!;
+function resolveSelectedDate(param: string | null, dayCount: number, minDate: Date) {
+  const requested = param === null ? null : parseIsoDate(param);
+  let candidate = requested === null || requested < minDate ? parseIsoDate(todayIso())! : requested;
+  // minDate is a Monday, which every plan covers, so this never goes past it.
   if (dayCount > 0) {
     while (weekdayIndex(candidate) >= dayCount) {
       candidate = addDays(candidate, -1);
@@ -34,10 +43,12 @@ function resolveSelectedDate(param: string | null, dayCount: number) {
 
 function HomeDay({
   selectedDate,
+  minDate,
   onSelectDate,
   plan,
 }: {
   selectedDate: string;
+  minDate: Date;
   onSelectDate: (isoDate: string) => void;
   plan: PlanDocument;
 }) {
@@ -105,7 +116,12 @@ function HomeDay({
 
   return (
     <div className="plan-sections">
-      <DateStrip value={selectedDate} onChange={onSelectDate} isDateDisabled={isDateDisabled} />
+      <DateStrip
+        value={selectedDate}
+        onChange={onSelectDate}
+        minDate={minDate}
+        isDateDisabled={isDateDisabled}
+      />
       {content}
       <DayPlannerDrawer
         open={plannerOpen}
@@ -115,7 +131,7 @@ function HomeDay({
         loading={day.isPending || options.isPending}
         error={plannerError}
         onDateChange={onSelectDate}
-        isDateDisabled={isDateDisabled}
+        isDateDisabled={(candidate) => candidate < minDate || isDateDisabled(candidate)}
         onSave={onSave}
         saving={save.isPending}
         onClose={() => setPlannerOpen(false)}
@@ -146,8 +162,20 @@ export default function Home() {
   } else if (plan.data === null) {
     content = <NoDietPlan welcome />;
   } else {
-    const selectedDate = resolveSelectedDate(searchParams.get("date"), plan.data.days.length);
-    content = <HomeDay selectedDate={selectedDate} onSelectDate={selectDate} plan={plan.data} />;
+    const minDate = startOfPreviousWeek(parseIsoDate(todayIso())!);
+    const selectedDate = resolveSelectedDate(
+      searchParams.get("date"),
+      plan.data.days.length,
+      minDate,
+    );
+    content = (
+      <HomeDay
+        selectedDate={selectedDate}
+        minDate={minDate}
+        onSelectDate={selectDate}
+        plan={plan.data}
+      />
+    );
   }
 
   return <PageLayout title={t("HOME")}>{content}</PageLayout>;

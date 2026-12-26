@@ -10,6 +10,8 @@ const RADIUS = 15;
 type DateStripProps = {
   value: string;
   onChange: (isoDate: string) => void;
+  /** First day shown. Earlier days are left out and can't be reached. */
+  minDate?: Date;
   isDateDisabled?: (date: Date) => boolean;
 };
 
@@ -66,6 +68,7 @@ function onDaysKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 export default function DateStrip({
   value,
   onChange,
+  minDate,
   isDateDisabled = () => false,
 }: DateStripProps) {
   const [today] = useState(todayIso);
@@ -89,9 +92,10 @@ export default function DateStrip({
   }
 
   const locale = getLocale();
+  const isBeforeMin = (date: Date) => minDate !== undefined && date < minDate;
   const dates = Array.from({ length: 2 * RADIUS + 1 }, (_, index) =>
     addDays(selected, index - RADIUS),
-  );
+  ).filter((date) => !isBeforeMin(date));
   const month = new Intl.DateTimeFormat(locale, {
     month: "long",
     year: "numeric",
@@ -103,7 +107,11 @@ export default function DateStrip({
     month: "long",
   });
 
-  const previous = nextEnabledDate(selected, -1, isDateDisabled);
+  const previous = nextEnabledDate(
+    selected,
+    -1,
+    (date) => isBeforeMin(date) || isDateDisabled(date),
+  );
   const next = nextEnabledDate(selected, 1, isDateDisabled);
 
   return (
@@ -137,7 +145,7 @@ export default function DateStrip({
                 key={iso}
                 ref={isSelected ? activeRef : undefined}
                 type="button"
-                className="date-strip-day"
+                className={iso < today ? "date-strip-day date-strip-day-past" : "date-strip-day"}
                 aria-label={fullDate.format(date)}
                 aria-pressed={isSelected}
                 aria-current={iso === today ? "date" : undefined}

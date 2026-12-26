@@ -36,6 +36,11 @@ export function weekdayIndex(date: Date) {
   return (date.getDay() + 6) % 7;
 }
 
+/** Monday of the week before the one that contains `date`. */
+export function startOfPreviousWeek(date: Date) {
+  return addDays(date, -weekdayIndex(date) - 7);
+}
+
 export function todayIso() {
   return toIsoDate(new Date());
 }
