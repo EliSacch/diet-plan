@@ -1,4 +1,6 @@
-from datetime import date
+from collections.abc import Sequence
+from datetime import UTC, date, datetime
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -7,7 +9,8 @@ from app.category_preferences.service import multi_select_categories
 from app.core.exceptions import AppError
 from app.diet.service import active_plan_day
 from app.models.custom_option import CustomOption
-from app.models.day import DailyChoice
+from app.models.day import DayOverride
+from app.models.user import User
 from app.schemas.day import (
     CustomOptionValues,
     Day,
@@ -19,7 +22,6 @@ from app.schemas.day import (
 )
 from app.schemas.diet_plan import PlanDay, PlanOption
 
-type ChoiceValues = tuple[str, str, str, float | None, str | None]
 type Slot = tuple[str, str]
 type Values = tuple[str, float | None, str | None]
 
@@ -39,16 +41,12 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
             )
         )
 
-    saved_by_slot: dict[Slot, list[DailyChoice]] = {}
-    for row in db.scalars(
-        select(DailyChoice)
-        .where(
-            DailyChoice.user_id == user_id,
-            DailyChoice.date == target_date,
-        )
-        .order_by(DailyChoice.id)
-    ):
-        saved_by_slot.setdefault((row.meal, row.category), []).append(row)
+    saved_by_slot = {
+        (saved.meal, saved.category): [
+            OptionValues.model_validate(choice) for choice in saved.choices
+        ]
+        for saved in _day_overrides(db, user_id, target_date)
+    }
 
     multi_select = multi_select_categories(db, user_id)
 
@@ -62,9 +60,9 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
                 _option_values(option) for option in custom_options
             }
             current = [
-                OptionValues(name=saved.name, amount=saved.amount, unit=saved.unit)
-                for saved in saved_by_slot.get(slot, [])
-                if _option_values(saved) not in offered
+                choice
+                for choice in saved_by_slot.get(slot, [])
+                if _option_values(choice) not in offered
             ]
             categories.append(
                 DayOptionsCategory(
@@ -80,22 +78,12 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
 
 
 def get_day(db: Session, user_id: int, target_date: date) -> Day:
-    rows = db.scalars(
-        select(DailyChoice)
-        .where(DailyChoice.user_id == user_id, DailyChoice.date == target_date)
-        .order_by(DailyChoice.id)
-    ).all()
     return Day(
         date=target_date,
         choices=[
-            DayChoice(
-                meal=row.meal,
-                category=row.category,
-                name=row.name,
-                amount=row.amount,
-                unit=row.unit,
-            )
-            for row in rows
+            DayChoice(meal=saved.meal, category=saved.category, **choice)
+            for saved in _day_overrides(db, user_id, target_date)
+            for choice in saved.choices
         ],
     )
 
@@ -107,11 +95,16 @@ def save_day(
     choices: list[DayChoice],
 ) -> Day:
     try:
+        # Saves for one user wait for each other. Otherwise two saves of the same day
+        # could both insert a category and break the unique constraint.
+        db.execute(
+            select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+        )
         allowed = _plan_slots(db, user_id, target_date) | _saved_slots(
             db, user_id, target_date
         )
 
-        picked: list[ChoiceValues] = []
+        picked: dict[Slot, list[dict[str, Any]]] = {}
         for index, choice in enumerate(choices):
             if (choice.meal, choice.category) not in allowed:
                 raise AppError(
@@ -119,25 +112,27 @@ def save_day(
                     "validation_error",
                     f"choices.{index}: not a meal and category of the active diet plan",
                 )
-            picked.append(_values(choice))
+            picked.setdefault((choice.meal, choice.category), []).append(
+                choice.model_dump(include={"name", "amount", "unit"})
+            )
 
         db.execute(
-            delete(DailyChoice).where(
-                DailyChoice.user_id == user_id,
-                DailyChoice.date == target_date,
+            delete(DayOverride).where(
+                DayOverride.user_id == user_id,
+                DayOverride.date == target_date,
             )
         )
+        now = datetime.now(UTC)
         db.add_all(
-            DailyChoice(
+            DayOverride(
                 user_id=user_id,
                 date=target_date,
                 meal=meal,
                 category=category,
-                name=name,
-                amount=amount,
-                unit=unit,
+                choices=values,
+                updated_at=now,
             )
-            for meal, category, name, amount, unit in picked
+            for (meal, category), values in picked.items()
         )
         db.commit()
     except Exception:
@@ -169,19 +164,23 @@ def _plan_slots(db: Session, user_id: int, target_date: date) -> set[Slot]:
 
 def _saved_slots(db: Session, user_id: int, target_date: date) -> set[Slot]:
     saved = db.execute(
-        select(DailyChoice.meal, DailyChoice.category).where(
-            DailyChoice.user_id == user_id,
-            DailyChoice.date == target_date,
+        select(DayOverride.meal, DayOverride.category).where(
+            DayOverride.user_id == user_id,
+            DayOverride.date == target_date,
         )
     ).all()
     return {(meal, category) for meal, category in saved}
 
 
-def _values(row: DailyChoice | DayChoice) -> ChoiceValues:
-    return (row.meal, row.category, row.name, row.amount, row.unit)
+def _day_overrides(
+    db: Session, user_id: int, target_date: date
+) -> Sequence[DayOverride]:
+    return db.scalars(
+        select(DayOverride)
+        .where(DayOverride.user_id == user_id, DayOverride.date == target_date)
+        .order_by(DayOverride.id)
+    ).all()
 
 
-def _option_values(
-    option: PlanOption | CustomOptionValues | DailyChoice,
-) -> Values:
+def _option_values(option: PlanOption | OptionValues) -> Values:
     return (option.name, option.amount, option.unit)

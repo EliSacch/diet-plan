@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.custom_options.service import delete_custom_option
 from app.models.custom_option import CustomOption
-from app.models.day import DailyChoice
+from app.models.day import DayOverride
 from app.models.diet import DietOption
 from app.models.user import User
 from tests.test_diet_plans import sample_document, sign_in
@@ -306,7 +306,16 @@ def test_delete_keeps_a_day_that_picked_the_option(
 ) -> None:
     ada = _signed_in_user(client, database)
     option_id = client.post(URL, json=FARRO).json()["id"]
-    database.add(DailyChoice(user_id=ada.id, date=MONDAY, **FARRO))
+    database.add(
+        DayOverride(
+            user_id=ada.id,
+            date=MONDAY,
+            meal=FARRO["meal"],
+            category=FARRO["category"],
+            choices=[{key: FARRO[key] for key in ("name", "amount", "unit")}],
+            updated_at=datetime.now(UTC),
+        )
+    )
     database.commit()
 
     assert client.delete(f"{URL}/{option_id}").status_code == 204
