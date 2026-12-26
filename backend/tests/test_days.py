@@ -856,18 +856,20 @@ def test_a_category_can_have_several_choices_in_the_order_they_were_picked(
     assert len(database.scalars(select(DayOverride)).all()) == 1
 
 
-def test_an_empty_list_clears_a_category_for_that_date(client: TestClient) -> None:
+def test_an_empty_list_removes_the_choices_when_the_weekly_plan_has_none(
+    client: TestClient, database: Session
+) -> None:
     _signed_in_with_plan(client)
     assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
 
     cleared = client.put(_slot_url(MONDAY), json={**PRIMI, "choices": []})
 
     assert cleared.status_code == 200
-    assert cleared.json() == {**PRIMI, "choices": [], "overridden": True}
+    assert cleared.json() == {**PRIMI, "choices": [], "overridden": False}
     primi = _category(client.get(_options_url(MONDAY)).json(), "Pranzo", "Primi")
     assert primi["choices"] == []
-    assert primi["overridden"] is True
-    assert client.get(_day_url(MONDAY)).json()["choices"] == []
+    assert primi["overridden"] is False
+    assert database.scalars(select(DayOverride)).all() == []
 
 
 def test_null_removes_what_was_saved_for_that_date(

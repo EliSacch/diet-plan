@@ -10,6 +10,7 @@ from app.days.slots import (
     Slot,
     build_options,
     not_in_plan_error,
+    option_values,
     plan_day_for,
     plan_slots,
     wait_for_other_saves,
@@ -23,6 +24,7 @@ from app.schemas.day import (
     OptionValues,
     SlotChoice,
 )
+from app.weekly_plan.service import weekly_choices
 
 
 def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
@@ -35,7 +37,12 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
         for saved in _day_overrides(db, user_id, target_date)
     }
 
-    return build_options(db, user_id, plan_day, saved_by_slot, set(saved_by_slot))
+    # A saved category wins over the weekly plan, even when it was cleared.
+    choices_by_slot = {
+        **weekly_choices(db, user_id, target_date.weekday(), on=target_date),
+        **saved_by_slot,
+    }
+    return build_options(db, user_id, plan_day, choices_by_slot, set(saved_by_slot))
 
 
 def get_day(db: Session, user_id: int, target_date: date) -> Day:
@@ -121,8 +128,14 @@ def save_day_slot(
         ):
             raise not_in_plan_error()
 
+        default = weekly_choices(
+            db, user_id, target_date.weekday(), on=target_date
+        ).get((meal, category), [])
         values = [choice.model_dump() for choice in choices or []]
-        if choices is None:
+        picked = [OptionValues.model_validate(value) for value in values]
+        # Choices equal to the weekly plan aren't saved, so the date keeps following it.
+        overridden = choices is not None and not _same_choices(picked, default)
+        if not overridden:
             if saved is not None:
                 db.delete(saved)
         elif saved is not None:
@@ -146,9 +159,16 @@ def save_day_slot(
     return DaySlot(
         meal=meal,
         category=category,
-        choices=[OptionValues.model_validate(value) for value in values],
-        overridden=choices is not None,
+        choices=picked if overridden else default,
+        overridden=overridden,
     )
+
+
+def _same_choices(first: list[OptionValues], second: list[OptionValues]) -> bool:
+    # The order only depends on which checkbox was ticked first.
+    return {option_values(choice) for choice in first} == {
+        option_values(choice) for choice in second
+    }
 
 
 def _saved_slots(db: Session, user_id: int, target_date: date) -> set[Slot]:

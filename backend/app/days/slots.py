@@ -50,12 +50,12 @@ def build_options(
         for category in meal.categories:
             slot = (meal.meal, category.category)
             custom_options = custom_by_slot.get(slot, [])
-            offered = {_option_values(option) for option in category.options} | {
-                _option_values(option) for option in custom_options
+            offered = {option_values(option) for option in category.options} | {
+                option_values(option) for option in custom_options
             }
             choices = choices_by_slot.get(slot, [])
             current = [
-                choice for choice in choices if _option_values(choice) not in offered
+                choice for choice in choices if option_values(choice) not in offered
             ]
             categories.append(
                 DayOptionsCategory(
@@ -110,5 +110,5 @@ def wait_for_other_saves(db: Session, user_id: int) -> None:
     )
 
 
-def _option_values(option: PlanOption | OptionValues) -> Values:
+def option_values(option: PlanOption | OptionValues) -> Values:
     return (option.name, option.amount, option.unit)
