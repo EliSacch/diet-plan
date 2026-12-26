@@ -42,6 +42,7 @@ export const en = {
     EDIT: "Edit",
     EDIT_PICK: "Edit selection",
     ERRORS: "Errors",
+    EVERY_WEEKDAY_FROM_TODAY: "Every {weekday} from today",
     FILE_NOT_PDF: "Only PDF files are accepted.",
     FILE_TOO_LARGE: "The file is larger than 1 MB.",
     GO_HOME: "Go home",
@@ -62,6 +63,7 @@ export const en = {
     NO_OPTIONS_FOR_DAY: "Your diet plan has no options for this day.",
     NOT_SELECTED: "Not selected",
     NOTIFICATIONS: "Notifications",
+    ONLY_FOR_DATE: "Only for {date}",
     ONLY_ONE_FILE: "Drop one file at a time.",
     OTHER_SESSIONS_SIGNED_OUT: "Other devices have been signed out.",
     PAGE_NOT_FOUND: "Page not found",
@@ -112,6 +114,7 @@ export const en = {
     UPLOAD_PROGRESS: "Upload progress",
     UPLOADED: "uploaded",
     UPLOADED_FILE: "Uploaded file",
+    USE_WEEKLY_PLAN: "Use weekly plan",
     WELCOME_UPLOAD_MEAL_PLAN: "Welcome. Upload a meal plan to get started.",
   },
 } as const;

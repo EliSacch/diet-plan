@@ -9,7 +9,7 @@ import type {
   DayOptionsCategory,
   OptionValues,
 } from "../types/day";
-import { optionLabel } from "../utils/plan";
+import { includesValues, optionLabel, sameValues } from "../utils/plan";
 import Button from "./Button";
 import CustomOptionForm from "./CustomOptionForm";
 import PickEditor from "./PickEditor";
@@ -40,14 +40,6 @@ function toPicks(choices: DayChoice[]) {
     picks.set(key, [...(picks.get(key) ?? []), choice]);
   }
   return picks;
-}
-
-function sameValues(a: OptionValues | undefined, b: OptionValues) {
-  return a !== undefined && a.name === b.name && a.amount === b.amount && a.unit === b.unit;
-}
-
-function includesValues(list: OptionValues[], option: OptionValues) {
-  return list.some((entry) => sameValues(entry, option));
 }
 
 function samePicks(a: Map<string, DayChoice[]>, b: Map<string, DayChoice[]>) {

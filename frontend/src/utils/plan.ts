@@ -1,4 +1,4 @@
-import type { PlanOption } from "../types/diet-plan";
+import type { OptionValues } from "../types/day";
 
 // Match MAX_NAME_LENGTH, MAX_AMOUNT and MAX_LABEL_LENGTH in the backend.
 export const MAX_NAME_LENGTH = 300;
@@ -15,7 +15,7 @@ export type ParsedOptionFields =
   | { ok: true; name: string; amount: number | null }
   | { ok: false; errors: { name?: OptionFieldError; amount?: OptionFieldError } };
 
-export function optionLabel(option: Pick<PlanOption, "name" | "amount" | "unit">) {
+export function optionLabel(option: OptionValues) {
   if (option.amount === null) {
     return option.name;
   }
@@ -23,6 +23,14 @@ export function optionLabel(option: Pick<PlanOption, "name" | "amount" | "unit">
     return `${option.name} ${option.amount}`;
   }
   return `${option.name} ${option.amount} ${option.unit}`;
+}
+
+export function sameValues(a: OptionValues, b: OptionValues) {
+  return a.name === b.name && a.amount === b.amount && a.unit === b.unit;
+}
+
+export function includesValues(list: OptionValues[], option: OptionValues) {
+  return list.some((entry) => sameValues(entry, option));
 }
 
 export function parseOptionFields(nameText: string, amountText: string): ParsedOptionFields {

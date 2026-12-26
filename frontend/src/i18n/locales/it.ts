@@ -44,6 +44,7 @@ export const it = {
     EDIT: "Modifica",
     EDIT_PICK: "Modifica selezione",
     ERRORS: "Errori",
+    EVERY_WEEKDAY_FROM_TODAY: "Ogni {weekday} da oggi",
     FILE_NOT_PDF: "Sono accettati solo file PDF.",
     FILE_TOO_LARGE: "Il file supera 1 MB.",
     GO_HOME: "Torna alla home",
@@ -64,6 +65,7 @@ export const it = {
     NO_OPTIONS_FOR_DAY: "Il tuo piano alimentare non ha opzioni per questo giorno.",
     NOT_SELECTED: "Non selezionato",
     NOTIFICATIONS: "Notifiche",
+    ONLY_FOR_DATE: "Solo per {date}",
     ONLY_ONE_FILE: "Trascina un solo file alla volta.",
     OTHER_SESSIONS_SIGNED_OUT: "Gli altri dispositivi sono stati disconnessi.",
     PAGE_NOT_FOUND: "Pagina non trovata",
@@ -114,6 +116,7 @@ export const it = {
     UPLOAD_PROGRESS: "Avanzamento del caricamento",
     UPLOADED: "caricato",
     UPLOADED_FILE: "File caricato",
+    USE_WEEKLY_PLAN: "Usa il piano settimanale",
     WELCOME_UPLOAD_MEAL_PLAN: "Ti diamo il benvenuto. Carica un piano alimentare per iniziare.",
   },
 } as const satisfies MessageCatalog;
