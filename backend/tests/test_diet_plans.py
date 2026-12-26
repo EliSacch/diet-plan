@@ -195,6 +195,49 @@ def test_post_stores_the_document_and_get_returns_it(
     assert side_dish["unit"] is None
 
 
+def test_options_store_the_position_of_their_day(
+    client: TestClient, database: Session
+) -> None:
+    sign_in(client)
+
+    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+
+    rows = database.execute(
+        select(DietOption.day_index, DietOption.day).order_by(DietOption.id)
+    ).all()
+    assert [tuple(row) for row in rows] == [
+        (0, "Lunedì"),
+        (0, "Lunedì"),
+        (0, "Lunedì"),
+        (1, "Martedì"),
+    ]
+
+
+def test_days_with_the_same_name_share_a_position(
+    client: TestClient, database: Session
+) -> None:
+    sign_in(client)
+    monday, tuesday = sample_document()["days"]  # type: ignore[misc]
+    monday_dinner = {**tuesday, "day": "Lunedì"}
+
+    created = client.post(
+        "/api/diet-plans", json={"days": [monday, monday_dinner, tuesday]}
+    )
+
+    assert created.status_code == 201
+    days = created.json()["days"]
+    assert [day["day"] for day in days] == ["Lunedì", "Martedì"]
+    assert [meal["meal"] for meal in days[0]["meals"]] == [
+        "Colazione",
+        "Pranzo",
+        "Cena",
+    ]
+    positions = database.execute(
+        select(DietOption.day_index, DietOption.day).distinct()
+    ).all()
+    assert {tuple(row) for row in positions} == {(0, "Lunedì"), (1, "Martedì")}
+
+
 def test_second_post_leaves_one_active_plan(
     client: TestClient, database: Session
 ) -> None:
@@ -608,6 +651,7 @@ def test_failed_purge_keeps_older_plan_options(
     database.add(
         DietOption(
             diet_plan_id=older.id,
+            day_index=0,
             day="Lunedì",
             meal="Colazione",
             category="Bevande",

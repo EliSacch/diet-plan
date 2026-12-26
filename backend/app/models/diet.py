@@ -39,17 +39,13 @@ class DietPlan(Base):
 class DietOption(Base):
     __tablename__ = "diet_options"
     __table_args__ = (
-        Index(
-            "ix_diet_options_plan_day_meal_category",
-            "diet_plan_id",
-            "day",
-            "meal",
-            "category",
-        ),
+        Index("ix_diet_options_plan_day_index", "diet_plan_id", "day_index"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     diet_plan_id: Mapped[int] = mapped_column(ForeignKey("diet_plans.id"))
+    # Position of the day in the plan. 0 is used for Mondays, 1 for Tuesdays, and so on.
+    day_index: Mapped[int]
     day: Mapped[str] = mapped_column(String)
     meal: Mapped[str] = mapped_column(String)
     category: Mapped[str] = mapped_column(String)
