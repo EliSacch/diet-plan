@@ -305,6 +305,7 @@ def test_delete_keeps_a_day_that_picked_the_option(
     client: TestClient, database: Session
 ) -> None:
     ada = _signed_in_user(client, database)
+    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
     option_id = client.post(URL, json=FARRO).json()["id"]
     database.add(
         DayOverride(
@@ -320,8 +321,16 @@ def test_delete_keeps_a_day_that_picked_the_option(
 
     assert client.delete(f"{URL}/{option_id}").status_code == 204
 
-    day = client.get(f"/api/days/{MONDAY.isoformat()}")
-    assert day.json()["choices"] == [FARRO]
+    options = client.get(f"/api/days/{MONDAY.isoformat()}/options").json()
+    primi = next(
+        category
+        for meal in options["meals"]
+        if meal["meal"] == FARRO["meal"]
+        for category in meal["categories"]
+        if category["category"] == FARRO["category"]
+    )
+    assert primi["choices"] == [{key: FARRO[key] for key in ("name", "amount", "unit")}]
+    assert primi["current"] == primi["choices"]
 
 
 def test_delete_rolls_back_when_the_commit_fails(

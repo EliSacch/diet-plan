@@ -3,8 +3,8 @@ from datetime import date
 from fastapi import APIRouter
 
 from app.auth.deps import CurrentUser, DbSession
-from app.days.service import get_day, get_day_options, save_day, save_day_slot
-from app.schemas.day import Day, DayInput, DayOptions, DaySlot, DaySlotInput
+from app.days.service import get_day_options, save_day_slot
+from app.schemas.day import DayOptions, DaySlot, DaySlotInput
 
 router = APIRouter(prefix="/api", tags=["days"])
 
@@ -42,37 +42,6 @@ def read_day_options(
     return get_day_options(db, user.id, target_date)
 
 
-@router.get("/days/{target_date}", response_model=Day)
-def read_day(target_date: date, user: CurrentUser, db: DbSession) -> Day:
-    """Return the choices saved for a day.
-
-    A day that was never saved returns an empty list of choices.
-    """
-    return get_day(db, user.id, target_date)
-
-
-@router.put("/days/{target_date}", response_model=Day)
-def put_day(
-    target_date: date,
-    day: DayInput,
-    user: CurrentUser,
-    db: DbSession,
-) -> Day:
-    """Replace the choices saved for a day.
-
-    A partial day is allowed, and a meal and category can have several choices.
-    Each choice's meal and category must exist for
-    that weekday in the active diet plan, or already be saved for this date.
-    Its name, amount and unit are free, so a choice can be a plan option, a
-    custom option, or an edited value. They are copied, so later changes to the
-    plan or to custom options do not change the saved day, and saving never
-    changes them either.
-    A choice for any other meal and category, or the same choice twice, return
-    422 with code VALIDATION_ERROR.
-    """
-    return save_day(db, user.id, target_date, day.choices)
-
-
 @router.put("/days/{target_date}/slot", response_model=DaySlot)
 def put_day_slot(
     target_date: date,
@@ -92,10 +61,9 @@ def put_day_slot(
     they are saved as a change.
 
     The meal and category must exist for that weekday in the active diet plan, or
-    already be shown for this date. As when saving a whole day, the name, amount
-    and unit of each choice are free and are copied. Any other meal and category,
-    the same choice twice, or a missing choices field return 422 with code
-    VALIDATION_ERROR.
+    already be shown for this date. The name, amount and unit of each choice are
+    free and are copied. Any other meal and category, the same choice twice, or a
+    missing choices field return 422 with code VALIDATION_ERROR.
     """
     return save_day_slot(
         db, user.id, target_date, slot.meal, slot.category, slot.choices
