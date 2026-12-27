@@ -108,7 +108,7 @@ describe("ConfirmModal", () => {
     });
     const { rerender } = renderModal(true);
     const dialog = screen.getByRole("dialog");
-    dialog.getAnimations = () => [{ finished } as Animation];
+    dialog.getAnimations = () => [{ finished } as unknown as Animation];
 
     rerender(false);
 
@@ -127,7 +127,7 @@ describe("ConfirmModal", () => {
     });
     const { rerender } = renderModal(true);
     const dialog = screen.getByRole("dialog");
-    dialog.getAnimations = () => [{ finished } as Animation];
+    dialog.getAnimations = () => [{ finished } as unknown as Animation];
 
     rerender(false);
     rerender(true);
@@ -142,7 +142,7 @@ describe("ConfirmModal", () => {
     const finished = Promise.reject(new Error("cancelled"));
     const { rerender } = renderModal(true);
     const dialog = screen.getByRole("dialog");
-    dialog.getAnimations = () => [{ finished } as Animation];
+    dialog.getAnimations = () => [{ finished } as unknown as Animation];
 
     rerender(false);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
