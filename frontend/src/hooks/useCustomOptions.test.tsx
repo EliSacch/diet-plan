@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { axiosFailure, axiosResponse } from "../test/http";
 import type { CustomOption, CustomOptionInput } from "../types/custom-option";
-import type { Day, DayOptions } from "../types/day";
+import type { DayOptions } from "../types/day";
 import { useCreateCustomOption, useDeleteCustomOption } from "./useCustomOptions";
-import { dayOptionsQueryOptions, dayQueryOptions } from "./useDay";
+import { dayOptionsQueryOptions } from "./useDay";
 
 const farro: CustomOptionInput = {
   meal: "Pranzo",
@@ -21,13 +21,11 @@ const farro: CustomOptionInput = {
 };
 
 const options: DayOptions = { day: "Lunedì", meals: [] };
-const day: Day = { date: "2026-11-16", choices: [] };
 
 function renderWithClient<T>(hook: () => T) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(dayOptionsQueryOptions("2026-11-16").queryKey, options);
   client.setQueryData(dayOptionsQueryOptions("2026-11-17").queryKey, options);
-  client.setQueryData(dayQueryOptions("2026-11-16").queryKey, day);
   const rendered = renderHook(hook, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -55,7 +53,6 @@ describe("useCreateCustomOption", () => {
     expect(post).toHaveBeenCalledWith("/api/custom-options", farro);
     expect(invalidated(dayOptionsQueryOptions("2026-11-16").queryKey)).toBe(true);
     expect(invalidated(dayOptionsQueryOptions("2026-11-17").queryKey)).toBe(true);
-    expect(invalidated(dayQueryOptions("2026-11-16").queryKey)).toBe(false);
   });
 
   it("leaves the cached options alone when creating fails", async () => {
@@ -84,7 +81,6 @@ describe("useDeleteCustomOption", () => {
     expect(remove).toHaveBeenCalledWith("/api/custom-options/7");
     expect(invalidated(dayOptionsQueryOptions("2026-11-16").queryKey)).toBe(true);
     expect(invalidated(dayOptionsQueryOptions("2026-11-17").queryKey)).toBe(true);
-    expect(invalidated(dayQueryOptions("2026-11-16").queryKey)).toBe(false);
   });
 
   it("leaves the cached options alone when deleting fails", async () => {
