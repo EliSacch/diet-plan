@@ -56,7 +56,6 @@ export default function WeeklyPlan() {
           value={weekday}
           onChange={(index) => setSearchParams({ weekday: String(index) })}
         />
-        <p className="plan-sections-note">{t("WEEKLY_PLAN_HINT")}</p>
         <DayTransition value={weekday}>
           <WeekdaySlots key={weekday} weekday={weekday} />
         </DayTransition>

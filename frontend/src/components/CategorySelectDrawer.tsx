@@ -29,6 +29,8 @@ type CategorySelectDrawerProps = {
   /** Rejects when the option can't be added, which keeps the form open. */
   onAddCustomOption: (option: CustomOptionInput) => Promise<CustomOption>;
   onDeleteCustomOption: (id: number) => void;
+  /** Saves whether this category allows several choices. Rejects when the save fails. */
+  onMultiSelectChange: (enabled: boolean) => Promise<unknown>;
   onClose: () => void;
   /** Called after the panel has finished closing. */
   onClosed?: () => void;
@@ -85,6 +87,7 @@ export default function CategorySelectDrawer({
   onUseWeeklyPlan,
   onAddCustomOption,
   onDeleteCustomOption,
+  onMultiSelectChange,
   onClose,
   onClosed,
   open = true,
@@ -95,14 +98,37 @@ export default function CategorySelectDrawer({
   const [form, setForm] = useState<OpenForm>(null);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<CustomOptionValues | null>(null);
+  const [savingPreference, setSavingPreference] = useState(false);
   const groupRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   // Several choices can be saved from when the category allowed them. Radio buttons can't show
-  // that. Set once, so the inputs don't change type while the user is picking.
-  const [checkboxes] = useState(category.multi_select || category.choices.length > 1);
+  // that.
+  const checkboxes = category.multi_select || picked.length > 1;
+  const busy = saving || savingPreference;
 
   const options = selectableOptions(category, picked);
   const dirty = !sameChoices(picked, category.choices);
+
+  async function changeMultiSelect(enabled: boolean) {
+    const previous = picked;
+    // Turning it off in this opening keeps one pick. Saved extras from an earlier opening stay
+    // until the user changes them.
+    if (!enabled && picked.length > 1) {
+      const kept = options.filter((option) => includesValues(picked, option)).slice(0, 1);
+      setPicked(kept);
+      setForm((current) =>
+        current?.type === "edit" && !includesValues(kept, current.target) ? null : current,
+      );
+    }
+    setSavingPreference(true);
+    try {
+      await onMultiSelectChange(enabled);
+    } catch {
+      setPicked(previous);
+    } finally {
+      setSavingPreference(false);
+    }
+  }
 
   function toggle(option: OptionValues) {
     if (includesValues(picked, option)) {
@@ -172,9 +198,23 @@ export default function CategorySelectDrawer({
         onClose={requestClose}
         onClosed={onClosed}
         headerExtras={
-          <p id={scopeId} className="category-select-scope">
-            {meal} · {scopeText(scope)}
-          </p>
+          <>
+            <p id={scopeId} className="category-select-scope">
+              {meal} · {scopeText(scope)}
+            </p>
+            <label className="category-select-multi">
+              <span aria-hidden="true">{t("MULTIPLE")}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={category.multi_select}
+                aria-checked={category.multi_select}
+                aria-label={`${t("MULTIPLE")}, ${category.category}`}
+                disabled={busy}
+                onChange={(event) => void changeMultiSelect(event.target.checked)}
+              />
+            </label>
+          </>
         }
         closeDisabled={confirmingDiscard || pendingDelete !== null}
       >
@@ -190,7 +230,7 @@ export default function CategorySelectDrawer({
                 type="radio"
                 name={groupName}
                 checked={picked.length === 0}
-                disabled={saving}
+                disabled={busy}
                 onChange={() => setPicked([])}
               />
               <span>{t("NOT_SELECTED")}</span>
@@ -209,7 +249,7 @@ export default function CategorySelectDrawer({
                     name={groupName}
                     value={optionKey(option)}
                     checked={checked}
-                    disabled={saving}
+                    disabled={busy}
                     onChange={() => toggle(option)}
                   />
                   <span className="category-select-text">
@@ -227,7 +267,7 @@ export default function CategorySelectDrawer({
                     type="button"
                     className="category-select-icon"
                     aria-label={`${t("EDIT_PICK")} ${optionLabel(option)}`}
-                    disabled={saving}
+                    disabled={busy}
                     onClick={() => setForm({ type: "edit", target: option })}
                   >
                     <PencilIcon />
@@ -238,7 +278,7 @@ export default function CategorySelectDrawer({
                     type="button"
                     className="category-select-icon category-select-delete"
                     aria-label={`${t("DELETE")} ${optionLabel(option)}`}
-                    disabled={saving}
+                    disabled={busy}
                     onClick={() => setPendingDelete(custom)}
                   >
                     <TrashIcon />
@@ -264,7 +304,7 @@ export default function CategorySelectDrawer({
               ref={addButtonRef}
               type="button"
               className="category-select-add"
-              disabled={saving}
+              disabled={busy}
               onClick={() => setForm({ type: "add" })}
             >
               <PlusIcon />
@@ -274,7 +314,7 @@ export default function CategorySelectDrawer({
         </div>
         <div className="category-select-actions">
           {category.overridden && onUseWeeklyPlan !== undefined ? (
-            <Button variant="secondary" disabled={saving} onClick={onUseWeeklyPlan}>
+            <Button variant="secondary" disabled={busy} onClick={onUseWeeklyPlan}>
               {t("USE_WEEKLY_PLAN")}
             </Button>
           ) : null}

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { dietPlanErrorMessage } from "../hooks/useActiveDietPlan";
+import { useSetCategoryPreference } from "../hooks/useCategoryPreferences";
 import { useCustomOptionActions } from "../hooks/useCustomOptionActions";
 import { useToast } from "../hooks/useToast";
 import { t } from "../i18n";
@@ -39,6 +40,7 @@ export default function EditablePlanSlots({
   emptyNote,
 }: EditablePlanSlotsProps) {
   const { addCustomOption, removeCustomOption } = useCustomOptionActions();
+  const setPreference = useSetCategoryPreference();
   const showToast = useToast();
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -59,6 +61,15 @@ export default function EditablePlanSlots({
       }
     } catch (error) {
       showToast({ message: dietPlanErrorMessage(error), variant: "error" });
+    }
+  }
+
+  async function changeMultiSelect(categoryName: string, enabled: boolean) {
+    try {
+      await setPreference.mutateAsync({ category: categoryName, multi_select: enabled });
+    } catch (error) {
+      showToast({ message: dietPlanErrorMessage(error), variant: "error" });
+      throw error;
     }
   }
 
@@ -110,6 +121,7 @@ export default function EditablePlanSlots({
           }
           onAddCustomOption={addCustomOption}
           onDeleteCustomOption={removeCustomOption}
+          onMultiSelectChange={(enabled) => changeMultiSelect(selected.category, enabled)}
           onClose={() => setDrawerOpen(false)}
           onClosed={() => setSelected(null)}
         />

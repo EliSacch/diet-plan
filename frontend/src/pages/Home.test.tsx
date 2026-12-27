@@ -253,12 +253,12 @@ describe("Home", () => {
     renderHome();
     await box("Primi");
 
-    fireEvent.click(dayButton("Next day"));
+    fireEvent.click(dayButton("Friday, November 20"));
     expect(currentUrl()).toBe("/?date=2026-11-20");
     expect(pressedDay()).toBe("Friday, November 20");
     expect(await box("Primi")).toBeTruthy();
 
-    fireEvent.click(dayButton("Previous day"));
+    fireEvent.click(dayButton("Thursday, November 19"));
     expect(currentUrl()).toBe("/");
     expect(pressedDay()).toBe("Thursday, November 19");
   });
@@ -289,6 +289,32 @@ describe("Home", () => {
     cleanup();
     renderHome("/?date=2026-11-23");
     expect(await screen.findByRole("button", { name: "Primi Pasta 80 g" })).toBeTruthy();
+  });
+
+  it("saves Multiple from the category drawer and keeps one pick when it is turned off", async () => {
+    const { put } = fakeServer({ weekly: { Primi: [pasta] } });
+    renderHome("/?date=2026-11-16");
+
+    const panel = await openPanel("Primi");
+    fireEvent.click(panel.getByRole("switch", { name: "Multiple, Primi" }));
+
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/api/category-preferences", {
+        category: "Primi",
+        multi_select: true,
+      }),
+    );
+    fireEvent.click(panel.getByRole("checkbox", { name: "Riso 70 g" }));
+    fireEvent.click(panel.getByRole("switch", { name: "Multiple, Primi" }));
+
+    await waitFor(() =>
+      expect(panel.getByRole("switch", { name: "Multiple, Primi" })).toHaveProperty(
+        "checked",
+        false,
+      ),
+    );
+    expect(panel.getByRole<HTMLInputElement>("radio", { name: "Pasta 80 g" }).checked).toBe(true);
+    expect(panel.queryByRole("radio", { name: "Riso 70 g" })).toHaveProperty("checked", false);
   });
 
   it("links an empty day to its weekday in the weekly plan", async () => {

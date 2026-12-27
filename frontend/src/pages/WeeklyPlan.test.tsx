@@ -85,7 +85,12 @@ async function choose(category: string, option: string) {
 }
 
 function dayPicker() {
-  return screen.findByLabelText<HTMLSelectElement>(en.labels.DAY);
+  return screen.findByRole("combobox", { name: en.labels.DAY });
+}
+
+async function pickWeekday(day: string) {
+  fireEvent.click(await dayPicker());
+  fireEvent.click(screen.getByRole("option", { name: day }));
 }
 
 describe("WeeklyPlan", () => {
@@ -118,7 +123,7 @@ describe("WeeklyPlan", () => {
     renderAt("/weekly-plan");
 
     expect(await screen.findByLabelText(en.labels.UPLOAD_DIET_PLAN)).toBeTruthy();
-    expect(screen.queryByLabelText(en.labels.DAY)).toBeNull();
+    expect(screen.queryByRole("combobox", { name: en.labels.DAY })).toBeNull();
   });
 
   it("shows the catalog message when the active plan request fails", async () => {
@@ -133,11 +138,10 @@ describe("WeeklyPlan", () => {
     const { get } = createFakeServer({ plan });
     renderAt("/weekly-plan");
 
-    expect((await dayPicker()).selectedOptions[0]?.text).toBe("Lunedì");
+    expect((await dayPicker()).textContent).toBe("Lunedì");
     expect(await screen.findByRole("button", { name: "Primi Not selected" })).toBeTruthy();
-    expect(screen.getByText(en.labels.WEEKLY_PLAN_HINT)).toBeTruthy();
 
-    fireEvent.change(await dayPicker(), { target: { value: "2" } });
+    await pickWeekday("Mercoledì");
 
     expect(screen.getByTestId("url").textContent).toBe("/weekly-plan?weekday=2");
     expect(await screen.findByRole("button", { name: "Primi Not selected" })).toBeTruthy();
@@ -154,7 +158,7 @@ describe("WeeklyPlan", () => {
 
     renderAt(`/weekly-plan?weekday=${weekday}`);
 
-    expect((await dayPicker()).selectedOptions[0]?.text).toBe(day);
+    expect((await dayPicker()).textContent).toBe(day);
   });
 
   it("saves a weekday from today, without offering to go back to the weekly plan", async () => {
@@ -178,6 +182,56 @@ describe("WeeklyPlan", () => {
     });
   });
 
+  it("saves Multiple from the category drawer and keeps one pick when it is turned off", async () => {
+    const { put } = createFakeServer({ plan });
+    renderAt("/weekly-plan");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Primi Not selected" }));
+    const panel = within(screen.getByRole("dialog", { name: "Primi" }));
+    fireEvent.click(panel.getByRole("switch", { name: "Multiple, Primi" }));
+
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/api/category-preferences", {
+        category: "Primi",
+        multi_select: true,
+      }),
+    );
+    expect(panel.getByRole("switch", { name: "Multiple, Primi" })).toHaveProperty("checked", true);
+    fireEvent.click(panel.getByRole("checkbox", { name: "Pasta 80 g" }));
+    fireEvent.click(panel.getByRole("checkbox", { name: "Riso 70 g" }));
+    fireEvent.click(panel.getByRole("switch", { name: "Multiple, Primi" }));
+
+    await waitFor(() =>
+      expect(panel.getByRole("switch", { name: "Multiple, Primi" })).toHaveProperty(
+        "checked",
+        false,
+      ),
+    );
+    expect(panel.getByRole<HTMLInputElement>("radio", { name: "Pasta 80 g" }).checked).toBe(true);
+    fireEvent.click(panel.getByRole("button", { name: en.labels.SAVE }));
+
+    expect(await screen.findByRole("button", { name: "Primi Pasta 80 g" })).toBeTruthy();
+  });
+
+  it("shows an error toast when saving Multiple fails", async () => {
+    createFakeServer({ plan });
+    vi.spyOn(api, "put").mockRejectedValue(axiosFailure(422, { code: "VALIDATION_ERROR" }));
+    renderAt("/weekly-plan");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Primi Not selected" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Multiple, Primi" }));
+
+    expect(
+      (await screen.findByText(en.errors.VALIDATION_ERROR))
+        .closest("[data-variant]")
+        ?.getAttribute("data-variant"),
+    ).toBe("error");
+    expect(screen.getByRole("switch", { name: "Multiple, Primi" })).toHaveProperty(
+      "checked",
+      false,
+    );
+  });
+
   it("keeps an unsaved choice when a refresh fails", async () => {
     const { get } = createFakeServer({ plan });
     const { client } = renderAt("/weekly-plan");
@@ -196,9 +250,9 @@ describe("WeeklyPlan", () => {
     renderAt("/?date=2026-11-26");
     await choose("Primi", "Riso 70 g");
 
-    fireEvent.click(screen.getByRole("button", { name: "Previous day" }));
+    fireEvent.click(screen.getByRole("button", { name: "Wednesday, November 25" }));
     fireEvent.click(await screen.findByRole("link", { name: en.labels.WEEKLY_PLAN }));
-    fireEvent.change(await dayPicker(), { target: { value: "3" } });
+    await pickWeekday("Giovedì");
     await choose("Primi", "Pasta 80 g");
     await choose("Frutta", "Mela 150 g");
     fireEvent.click(screen.getByRole("link", { name: en.labels.HOME }));

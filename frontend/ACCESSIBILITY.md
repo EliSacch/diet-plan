@@ -40,11 +40,12 @@ A backdrop may use a click handler without a key handler when Escape and a label
 ## Names and labels
 
 - Every input has a visible label tied with `htmlFor`, or an accessible name that contains the visible text.
-- A control’s accessible name contains the text the user sees. The “Multiple” switch shows “Multiple” (`"Multipla"` in Italian). That word is part of the name, together with the category, for example `Multiple, Primi`.
+- A control’s accessible name contains the text the user sees. The “Multiple” switch in the category drawer shows “Multiple” (`"Multipla"` in Italian). That word is part of the name, together with the category, for example `Multiple, Primi`.
 - Icon-only buttons name the action and the thing it acts on when more than one is on the page. `Dismiss: Day saved` rather than `Dismiss` alone.
 - A category box names its category and its choices, or “Not selected” in place of the dash, and says when it was changed for the day. For example `Primi Pasta 80 g Changed for this day`. A choice from an older diet adds “Not in your current diet”, on the box and on the option in the panel.
 - Each Remove button in “No longer in your diet” names its weekday, meal and category. After a removal, focus moves to the next row and a hidden `role="status"` says what was removed. There is no toast, because several would cover the next buttons on a phone.
 - The day strip exposes one tab stop, the selected day. Left and Right move focus to the previous and next available day, skipping days the plan does not cover. Home and End move to the first and last available day. Enter or Space selects the focused day. Moving focus does not change the selected day. Each day button exposes its pressed state, and today sets `aria-current="date"`.
+- The weekday select on Weekly plan and My plan is a button that opens a list of days. Enter, Space, or an arrow key opens the list. Arrow keys, Home, and End move through the days. Enter or Space chooses the active day. Escape closes the list and leaves the day unchanged. The list is as wide as the select and opens directly under it.
 
 ## Forms and errors
 

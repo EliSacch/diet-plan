@@ -1,7 +1,7 @@
 /* The heading offsets add up the heights of the sticky layers above them. */
 html:has(.plan-sections) {
   scroll-padding-top: calc(
-    var(--nav-bar-height) + env(safe-area-inset-top) + (98px + 2 * var(--padding-sm)) + 44px +
+    var(--nav-bar-height) + env(safe-area-inset-top) + (96px + 2 * var(--padding-sm)) + 44px +
       (24px + 2 * var(--padding-xs))
   );
 }
@@ -15,7 +15,7 @@ html:has(.plan-sections) {
 
 .plan-sections {
   --sticky-top: var(--nav-bar-height);
-  --day-picker-height: calc(62px + 2 * var(--padding-md));
+  --day-picker-height: calc(44px + 2 * var(--padding-sm));
   --meal-heading-height: 44px;
   --category-heading-height: calc(24px + 2 * var(--padding-xs));
 
@@ -27,12 +27,12 @@ html:has(.plan-sections) {
   @media (max-width: 768px) {
     --sticky-top: calc(var(--nav-bar-height) + env(safe-area-inset-top));
     /* Pixels, not em: meal headings reuse this length and have a larger font. */
-    --day-picker-height: calc(24px + 2 * var(--padding-sm) + 4px + 2 * var(--padding-xs));
+    --day-picker-height: calc(44px + 2 * var(--padding-sm));
   }
 }
 
 .plan-sections:has(> .date-strip) {
-  --day-picker-height: calc(98px + 2 * var(--padding-sm));
+  --day-picker-height: calc(96px + 2 * var(--padding-sm));
 }
 
 .plan-sections > .loader,

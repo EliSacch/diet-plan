@@ -56,6 +56,7 @@ function renderDrawer(category: DayOptionsCategory, initial: Partial<DrawerProps
     onUseWeeklyPlan,
     onAddCustomOption,
     onDeleteCustomOption,
+    onMultiSelectChange: async () => {},
     onClose,
     ...initial,
   };
@@ -64,6 +65,15 @@ function renderDrawer(category: DayOptionsCategory, initial: Partial<DrawerProps
     props = { ...props, ...changes };
     rerender(<CategorySelectDrawer {...props} />);
   };
+  if (initial.onMultiSelectChange === undefined) {
+    props = {
+      ...props,
+      onMultiSelectChange: async (enabled) => {
+        update({ category: { ...props.category, multi_select: enabled } });
+      },
+    };
+    rerender(<CategorySelectDrawer {...props} />);
+  }
   return {
     onSave,
     onUseWeeklyPlan,
@@ -77,6 +87,7 @@ function renderDrawer(category: DayOptionsCategory, initial: Partial<DrawerProps
 
 const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
 const checkbox = (name: string) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+const multiSwitch = () => screen.getByRole<HTMLInputElement>("switch", { name: `Multiple, Primi` });
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 const discardPrompt = () => screen.queryByRole("dialog", { name: en.labels.UNSAVED_CHANGES_TITLE });
 
@@ -231,9 +242,68 @@ describe("CategorySelectDrawer", () => {
       expect(checkbox("Pasta 80 g").checked).toBe(true);
       expect(checkbox("Riso 70 g").checked).toBe(true);
       fireEvent.click(checkbox("Farro 60 g Custom option"));
+      expect(radio("Farro 60 g Custom option").checked).toBe(true);
       fireEvent.click(button(en.labels.SAVE));
 
       expect(onSave).toHaveBeenCalledExactlyOnceWith([farro]);
+    });
+  });
+
+  describe("the Multiple switch", () => {
+    it("turns several choices on and off", async () => {
+      renderDrawer(primi());
+
+      expect(multiSwitch().checked).toBe(false);
+      fireEvent.click(multiSwitch());
+      await waitFor(() => expect(multiSwitch().checked).toBe(true));
+      expect(screen.getByRole("group", { name: "Primi" })).toBeTruthy();
+      expect(screen.queryByLabelText(en.labels.NOT_SELECTED)).toBeNull();
+
+      fireEvent.click(checkbox("Pasta 80 g"));
+      fireEvent.click(checkbox("Riso 70 g"));
+      fireEvent.click(multiSwitch());
+      await waitFor(() => expect(multiSwitch().checked).toBe(false));
+
+      expect(radio("Pasta 80 g").checked).toBe(true);
+      expect(radio("Riso 70 g").checked).toBe(false);
+    });
+
+    it("keeps leftover saved choices until Multiple is turned off", async () => {
+      renderDrawer(primi({ choices: [pasta, riso] }));
+
+      expect(multiSwitch().checked).toBe(false);
+      expect(checkbox("Pasta 80 g").checked).toBe(true);
+      expect(checkbox("Riso 70 g").checked).toBe(true);
+
+      fireEvent.click(multiSwitch());
+      await waitFor(() => expect(multiSwitch().checked).toBe(true));
+      fireEvent.click(multiSwitch());
+      await waitFor(() => expect(multiSwitch().checked).toBe(false));
+
+      expect(radio("Pasta 80 g").checked).toBe(true);
+      expect(screen.queryByRole("checkbox", { name: "Riso 70 g" })).toBeNull();
+    });
+
+    it("restores the picks when saving the preference fails", async () => {
+      renderDrawer(primi({ multi_select: true, choices: [pasta, riso] }), {
+        onMultiSelectChange: vi.fn().mockRejectedValue(new Error("failed")),
+      });
+
+      fireEvent.click(multiSwitch());
+      await waitFor(() => expect(checkbox("Riso 70 g").checked).toBe(true));
+
+      expect(multiSwitch().checked).toBe(true);
+      expect(checkbox("Pasta 80 g").checked).toBe(true);
+    });
+
+    it("closes an edit of a pick that Multiple turning off drops", async () => {
+      renderDrawer(primi({ multi_select: true, choices: [pasta, riso] }));
+      fireEvent.click(button("Edit selection Riso 70 g"));
+      expect(screen.getByRole("form", { name: en.labels.EDIT_PICK })).toBeTruthy();
+
+      fireEvent.click(multiSwitch());
+      await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+      expect(radio("Pasta 80 g").checked).toBe(true);
     });
   });
 
@@ -387,6 +457,7 @@ describe("CategorySelectDrawer", () => {
             onSave={vi.fn()}
             onAddCustomOption={addCustomOption}
             onDeleteCustomOption={removeCustomOption}
+            onMultiSelectChange={vi.fn()}
             onClose={vi.fn()}
           />
         );
@@ -507,6 +578,7 @@ describe("CategorySelectDrawer", () => {
     expect(screen.getAllByRole<HTMLInputElement>("radio").every((input) => input.disabled)).toBe(
       true,
     );
+    expect(multiSwitch().disabled).toBe(true);
 
     update({ saving: false });
     expect(radio("Pasta 80 g").checked).toBe(true);
@@ -556,6 +628,7 @@ describe("CategorySelectDrawer", () => {
               onSave={vi.fn()}
               onAddCustomOption={vi.fn()}
               onDeleteCustomOption={vi.fn()}
+              onMultiSelectChange={vi.fn()}
               onClose={() => setOpen(false)}
             />
           </>
@@ -580,5 +653,6 @@ describe("CategorySelectDrawer", () => {
 
     expect(radio(italian.labels.NOT_SELECTED).checked).toBe(true);
     expect(button(italian.labels.USE_WEEKLY_PLAN)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: `${italian.labels.MULTIPLE}, Primi` })).toBeTruthy();
   });
 });
