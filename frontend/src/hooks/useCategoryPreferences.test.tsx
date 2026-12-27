@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { axiosFailure, axiosResponse } from "../test/http";
 import type { DayOptions } from "../types/day";
 import { categoryPreferencesQueryKey, useSetCategoryPreference } from "./useCategoryPreferences";
-import { dayOptionsQueryOptions, dayQueryOptions } from "./useDay";
+import { dayOptionsQueryOptions } from "./useDay";
 
 const options: DayOptions = {
   day: "Lunedì",
@@ -46,10 +46,6 @@ function renderWithClient<T>(hook: () => T) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(dayOptionsQueryOptions("2026-11-16").queryKey, options);
   client.setQueryData(dayOptionsQueryOptions("2026-11-17").queryKey, null);
-  client.setQueryData(dayQueryOptions("2026-11-16").queryKey, {
-    date: "2026-11-16",
-    choices: [],
-  });
   const rendered = renderHook(hook, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>

@@ -1,18 +1,5 @@
 import type { PlanOption } from "./diet-plan";
 
-export type DayChoice = {
-  meal: string;
-  category: string;
-  name: string;
-  amount: number | null;
-  unit: string | null;
-};
-
-export type Day = {
-  date: string;
-  choices: DayChoice[];
-};
-
 export type OptionValues = Pick<PlanOption, "name" | "amount" | "unit">;
 
 export type CustomOptionValues = OptionValues & {
