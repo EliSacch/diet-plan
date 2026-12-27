@@ -547,18 +547,17 @@ describe("CategorySelectDrawer", () => {
               meals={[{ meal: "Pranzo", categories: [primi()] }]}
               onSelect={() => setOpen(true)}
             />
-            {open ? (
-              <CategorySelectDrawer
-                meal="Pranzo"
-                category={primi()}
-                scope={{ weekday: 0 }}
-                saving={false}
-                onSave={vi.fn()}
-                onAddCustomOption={vi.fn()}
-                onDeleteCustomOption={vi.fn()}
-                onClose={() => setOpen(false)}
-              />
-            ) : null}
+            <CategorySelectDrawer
+              open={open}
+              meal="Pranzo"
+              category={primi()}
+              scope={{ weekday: 0 }}
+              saving={false}
+              onSave={vi.fn()}
+              onAddCustomOption={vi.fn()}
+              onDeleteCustomOption={vi.fn()}
+              onClose={() => setOpen(false)}
+            />
           </>
         );
       }

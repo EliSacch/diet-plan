@@ -6,6 +6,7 @@ import {
   useEffectEvent,
   useId,
   useRef,
+  useState,
 } from "react";
 
 import { t } from "../i18n";
@@ -73,6 +74,8 @@ type DrawerProps = {
   open: boolean;
   title: string;
   onClose: () => void;
+  /** Called after the exit animation finishes and the panel is gone. */
+  onClosed?: () => void;
   headerExtras?: ReactNode;
   /** Id of an element, usually in headerExtras, that is read out with the title. */
   describedBy?: string;
@@ -84,18 +87,50 @@ type DrawerProps = {
 function OpenDrawer({
   title,
   onClose,
+  onClosed,
+  closing,
   headerExtras,
   describedBy,
   children,
   bodyRef,
   closeDisabled = false,
-}: Omit<DrawerProps, "open">) {
+}: Omit<DrawerProps, "open"> & { closing: boolean }) {
   const titleId = useId();
   const backdropRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   const handleEscape = useEffectEvent(onClose);
+  const handleClosed = useEffectEvent(() => {
+    onClosed?.();
+  });
+
+  useEffect(() => {
+    if (!closing) {
+      return;
+    }
+    const backdrop = backdropRef.current as HTMLDivElement;
+    // Stay mounted until the exit animation finishes. With no animation, close now.
+    const animations =
+      typeof backdrop.getAnimations === "function" ? backdrop.getAnimations({ subtree: true }) : [];
+    if (animations.length === 0) {
+      handleClosed();
+      return;
+    }
+
+    let cancelled = false;
+    const finishClose = () => {
+      if (!cancelled) {
+        handleClosed();
+      }
+    };
+    void Promise.all(animations.map((animation) => animation.finished))
+      .then(finishClose)
+      .catch(finishClose);
+    return () => {
+      cancelled = true;
+    };
+  }, [closing]);
 
   useEffect(() => {
     const backdrop = backdropRef.current as HTMLDivElement;
@@ -161,10 +196,14 @@ function OpenDrawer({
   return (
     // Backdrop click is a pointer shortcut. Escape and Close cover the keyboard.
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-    <div ref={backdropRef} className="drawer-backdrop" onClick={onBackdropClick}>
+    <div
+      ref={backdropRef}
+      className={closing ? "drawer-backdrop drawer-closing" : "drawer-backdrop"}
+      onClick={onBackdropClick}
+    >
       <div
         ref={dialogRef}
-        className="drawer"
+        className={closing ? "drawer drawer-closing" : "drawer"}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -203,9 +242,24 @@ function OpenDrawer({
   );
 }
 
-export default function Drawer({ open, ...props }: DrawerProps) {
-  if (!open) {
+export default function Drawer({ open, onClosed, ...props }: DrawerProps) {
+  const [present, setPresent] = useState(open);
+
+  if (open && !present) {
+    setPresent(true);
+  }
+
+  if (!present) {
     return null;
   }
-  return <OpenDrawer {...props} />;
+  return (
+    <OpenDrawer
+      {...props}
+      closing={!open}
+      onClosed={() => {
+        setPresent(false);
+        onClosed?.();
+      }}
+    />
+  );
 }

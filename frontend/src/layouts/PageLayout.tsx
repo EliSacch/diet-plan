@@ -2,22 +2,16 @@ import type { ReactNode } from "react";
 
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
-import NavBar from "../components/NavBar";
-
 import "./PageLayout.css";
 
+/** The content of one signed-in page. `AppLayout` puts the navigation around it. */
 export default function PageLayout({ title, children }: { title: string; children: ReactNode }) {
   useDocumentTitle(title);
 
   return (
-    <div className="page-layout">
-      <NavBar />
-      <div className="page-layout-content">
-        <main>
-          <h1 className="page-title">{title}</h1>
-          {children}
-        </main>
-      </div>
-    </div>
+    <main className="page-layout">
+      <h1 className="page-title">{title}</h1>
+      {children}
+    </main>
   );
 }

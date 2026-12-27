@@ -30,6 +30,9 @@ type CategorySelectDrawerProps = {
   onAddCustomOption: (option: CustomOptionInput) => Promise<CustomOption>;
   onDeleteCustomOption: (id: number) => void;
   onClose: () => void;
+  /** Called after the panel has finished closing. */
+  onClosed?: () => void;
+  open?: boolean;
 };
 
 /** The form below the options. Only one is open at a time. */
@@ -72,7 +75,7 @@ function sameChoices(a: OptionValues[], b: OptionValues[]) {
   return a.length === b.length && a.every((choice) => includesValues(b, choice));
 }
 
-/** Changes one category. Render it only while it is open, so each opening starts fresh. */
+/** Changes one category. Keep it mounted until it reports closed, so each opening starts fresh. */
 export default function CategorySelectDrawer({
   meal,
   category,
@@ -83,6 +86,8 @@ export default function CategorySelectDrawer({
   onAddCustomOption,
   onDeleteCustomOption,
   onClose,
+  onClosed,
+  open = true,
 }: CategorySelectDrawerProps) {
   const scopeId = useId();
   const groupName = useId();
@@ -161,10 +166,11 @@ export default function CategorySelectDrawer({
   return (
     <>
       <Drawer
-        open
+        open={open}
         title={category.category}
         describedBy={scopeId}
         onClose={requestClose}
+        onClosed={onClosed}
         headerExtras={
           <p id={scopeId} className="category-select-scope">
             {meal} · {scopeText(scope)}

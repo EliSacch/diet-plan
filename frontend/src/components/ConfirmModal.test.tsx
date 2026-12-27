@@ -1,4 +1,4 @@
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ConfirmModal from "./ConfirmModal";
@@ -99,5 +99,52 @@ describe("ConfirmModal", () => {
 
     fireEvent.click(screen.getByRole("dialog"));
     expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("stays open until the exit animation finishes", async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { rerender } = renderModal(true);
+    const dialog = screen.getByRole("dialog");
+    dialog.getAnimations = () => [{ finished } as Animation];
+
+    rerender(false);
+
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(dialog.getAttribute("data-closing")).toBe("");
+
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(dialog.hasAttribute("data-closing")).toBe(false);
+  });
+
+  it("keeps the dialog open when it opens again before the exit finishes", async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { rerender } = renderModal(true);
+    const dialog = screen.getByRole("dialog");
+    dialog.getAnimations = () => [{ finished } as Animation];
+
+    rerender(false);
+    rerender(true);
+    finish();
+    await finished;
+
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(dialog.hasAttribute("data-closing")).toBe(false);
+  });
+
+  it("closes when the exit animation is cancelled", async () => {
+    const finished = Promise.reject(new Error("cancelled"));
+    const { rerender } = renderModal(true);
+    const dialog = screen.getByRole("dialog");
+    dialog.getAnimations = () => [{ finished } as Animation];
+
+    rerender(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
