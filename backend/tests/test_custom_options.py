@@ -11,7 +11,7 @@ from app.models.custom_option import CustomOption
 from app.models.day import DayOverride
 from app.models.diet import DietOption
 from app.models.user import User
-from tests.test_diet_plans import sample_document, sign_in
+from tests.test_diet_plans import install_plan, sample_document, sign_in
 
 URL = "/api/custom-options"
 MONDAY = date(2026, 11, 16)
@@ -150,7 +150,7 @@ def test_create_does_not_need_an_active_plan_and_never_touches_diet_options(
     client: TestClient, database: Session
 ) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
     diet_options_before = database.scalars(select(DietOption)).all()
 
     assert client.post(URL, json=FARRO).status_code == 201
@@ -305,7 +305,7 @@ def test_delete_keeps_a_day_that_picked_the_option(
     client: TestClient, database: Session
 ) -> None:
     ada = _signed_in_user(client, database)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
     option_id = client.post(URL, json=FARRO).json()["id"]
     database.add(
         DayOverride(

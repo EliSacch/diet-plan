@@ -16,7 +16,7 @@ def test_log_security_event_message_is_searchable(
         {
             "type": "http",
             "method": "POST",
-            "path": "/api/diet-plans",
+            "path": "/api/diet-plans/upload",
             "headers": [],
             "query_string": b"code=should-not-appear",
         }
@@ -33,7 +33,7 @@ def test_log_security_event_message_is_searchable(
     line = caplog.records[0].getMessage()
     assert line == (
         "security_event=app_error code=RATE_LIMITED method=POST "
-        "path=/api/diet-plans user_id=7"
+        "path=/api/diet-plans/upload user_id=7"
     )
     assert "should-not-appear" not in line
     assert "code=should" not in line

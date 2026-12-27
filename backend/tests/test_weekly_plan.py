@@ -12,7 +12,12 @@ from app.models.day import DayOverride, WeeklyDefault
 from app.models.user import User
 from app.weekly_plan import service
 from tests.test_days import _category
-from tests.test_diet_plans import replacement_document, sample_document, sign_in
+from tests.test_diet_plans import (
+    install_plan,
+    replacement_document,
+    sample_document,
+    sign_in,
+)
 
 MONDAY, TUESDAY, WEDNESDAY = 0, 1, 2
 YESTERDAY = date(2027, 1, 3)
@@ -66,7 +71,7 @@ def _rows(database: Session) -> list[tuple[date, list[str]]]:
 
 def _signed_in_with_plan(client: TestClient) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
 
 def _other_user_with_default(database: Session, **values: object) -> User:
@@ -315,7 +320,7 @@ def test_without_a_plan_for_the_weekday_nothing_is_found(client: TestClient) -> 
     assert client.get(_url(MONDAY)).status_code == 404
     assert client.put(f"{_url()}/slot", json=_body(PASTA)).status_code == 422
 
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
     missing = client.get(_url(WEDNESDAY))
     assert missing.status_code == 404
     assert missing.json()["code"] == "NOT_FOUND"
@@ -327,7 +332,7 @@ def test_weekly_choices_survive_a_new_diet(client: TestClient) -> None:
 
     # The new diet drops the category, and the next one brings it back.
     for document in (replacement_document(), sample_document()):
-        assert client.post("/api/diet-plans", json=document).status_code == 201
+        install_plan(client, document)
 
     assert _primi(client)["choices"] == [PASTA]
 

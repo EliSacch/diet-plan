@@ -15,7 +15,7 @@ from app.models.diet import DietPlan
 from app.models.user import User
 from app.schemas.diet_plan import PlanDocument
 from app.weekly_plan import service
-from tests.test_diet_plans import sample_document, sign_in
+from tests.test_diet_plans import install_plan, sample_document, sign_in
 
 # All in the past, so saves made through the API always come after the upload.
 OLD_SAVE = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
@@ -54,12 +54,12 @@ def new_diet() -> dict[str, object]:
 @pytest.fixture
 def user(client: TestClient, database: Session) -> User:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
     return database.scalars(select(User)).one()
 
 
 def _upload_new_diet(client: TestClient, database: Session) -> None:
-    assert client.post("/api/diet-plans", json=new_diet()).status_code == 201
+    install_plan(client, new_diet())
     plan = database.scalars(select(DietPlan).where(DietPlan.is_active)).one()
     plan.uploaded_at = UPLOAD
     database.commit()
@@ -477,7 +477,7 @@ def test_removing_an_inactive_choice_keeps_past_days(
     assert _day(client, BEFORE)[SALADS]["choices"] == [SALAD]
 
     # A later diet that has the category again finds it empty.
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
     assert _day(client, AFTER)[SALADS]["choices"] == []
 
 
@@ -488,7 +488,7 @@ def test_a_choice_that_was_not_removed_comes_back_with_its_category(
     _upload_new_diet(client, database)
     assert _inactive(client) == [INACTIVE_SALADS]
 
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
     assert _inactive(client) == []
     assert _slots(client, "/api/weekly-plan/0")[SALADS]["choices"] == [SALAD]
