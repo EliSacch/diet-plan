@@ -222,7 +222,7 @@ describe("Drawer", () => {
     });
     const { rerender } = renderDrawer();
     const backdrop = document.querySelector(".drawer-backdrop") as HTMLElement;
-    backdrop.getAnimations = () => [{ finished } as Animation];
+    backdrop.getAnimations = () => [{ finished } as unknown as Animation];
 
     rerender(
       <Drawer open={false} title="Details" onClose={vi.fn()}>
@@ -246,7 +246,7 @@ describe("Drawer", () => {
     });
     const { rerender } = renderDrawer();
     const backdrop = document.querySelector(".drawer-backdrop") as HTMLElement;
-    backdrop.getAnimations = () => [{ finished } as Animation];
+    backdrop.getAnimations = () => [{ finished } as unknown as Animation];
 
     rerender(
       <Drawer open={false} title="Details" onClose={vi.fn()}>
@@ -271,7 +271,7 @@ describe("Drawer", () => {
     const finished = Promise.reject(new Error("cancelled"));
     const { rerender } = renderDrawer();
     const backdrop = document.querySelector(".drawer-backdrop") as HTMLElement;
-    backdrop.getAnimations = () => [{ finished } as Animation];
+    backdrop.getAnimations = () => [{ finished } as unknown as Animation];
 
     rerender(
       <Drawer open={false} title="Details" onClose={vi.fn()}>
