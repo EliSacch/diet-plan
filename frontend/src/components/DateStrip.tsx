@@ -100,7 +100,7 @@ export default function DateStrip({
     month: "long",
     year: "numeric",
   }).format(selected);
-  const weekday = new Intl.DateTimeFormat(locale, { weekday: "short" });
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: "narrow" });
   const fullDate = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     day: "numeric",
@@ -153,8 +153,13 @@ export default function DateStrip({
                 disabled={isDateDisabled(date)}
                 onClick={() => onChange(iso)}
               >
-                <span className="date-strip-circle">{date.getDate()}</span>
                 <span className="date-strip-weekday">{weekday.format(date)}</span>
+                <span className="date-strip-number">{date.getDate()}</span>
+                <span
+                  className={
+                    iso === today ? "date-strip-dot" : "date-strip-dot date-strip-dot-empty"
+                  }
+                />
               </button>
             );
           })}

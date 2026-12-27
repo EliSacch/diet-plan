@@ -1,14 +1,9 @@
-import type { ComponentProps } from "react";
-
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { setLocale } from "../i18n";
 import type { PlanDocument } from "../types/diet-plan";
 import DietPlan from "./DietPlan";
-
-import { en } from "../i18n/locales/en";
-import { it as italian } from "../i18n/locales/it";
 
 const plan: PlanDocument = {
   days: [
@@ -76,20 +71,13 @@ function visibleOption(label: string) {
   return node;
 }
 
-function renderPlan(
-  document: PlanDocument = plan,
-  props: Partial<ComponentProps<typeof DietPlan>> = {},
-) {
-  const onMultiSelectChange = vi.fn();
-  const view = render(
-    <DietPlan
-      plan={document}
-      multiSelect={new Set()}
-      onMultiSelectChange={onMultiSelectChange}
-      {...props}
-    />,
-  );
-  return { ...view, onMultiSelectChange };
+function renderPlan(document: PlanDocument = plan) {
+  return render(<DietPlan plan={document} />);
+}
+
+function pickDay(day: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: "Day" }));
+  fireEvent.click(screen.getByRole("option", { name: day }));
 }
 
 describe("DietPlan", () => {
@@ -101,13 +89,17 @@ describe("DietPlan", () => {
   it("selects the first day and lists all its meals in order", () => {
     renderPlan();
 
-    const select = screen.getByLabelText<HTMLSelectElement>("Day");
-    expect(select.value).toBe("0");
-    expect(Array.from(select.options, (option) => option.text)).toEqual(["Lunedì", "Martedì"]);
+    expect(screen.getByRole("combobox", { name: "Day" }).textContent).toBe("Lunedì");
+    fireEvent.click(screen.getByRole("combobox", { name: "Day" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Lunedì",
+      "Martedì",
+    ]);
+    fireEvent.click(screen.getByRole("combobox", { name: "Day" }));
 
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual([en.labels.PLAN_OPTIONS, "Colazione", "Pranzo"]);
+    ).toEqual(["Colazione", "Pranzo"]);
     expect(screen.queryByRole("button", { name: "Colazione" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pranzo" })).toBeNull();
     expect(screen.getByRole("heading", { level: 3, name: "Bevande" })).toBeTruthy();
@@ -140,15 +132,15 @@ describe("DietPlan", () => {
     expect(visibleOption("Pasta 80 g")).toBeTruthy();
   });
 
-  it("shows the meals of the day picked in the dropdown", () => {
+  it("shows the meals of the day picked in the select", () => {
     renderPlan();
 
     fireEvent.click(categoryToggle("Bevande"));
-    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "1" } });
+    pickDay("Martedì");
 
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual([en.labels.PLAN_OPTIONS, "Cena"]);
+    ).toEqual(["Cena"]);
     expect(categoryToggle("Secondi").getAttribute("aria-expanded")).toBe("false");
     expect(visibleOption("Pesce 150 g")).toBeNull();
     expect(visibleOption("Pasta 80 g")).toBeNull();
@@ -157,7 +149,7 @@ describe("DietPlan", () => {
 
     expect(visibleOption("Pesce 150 g")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "0" } });
+    pickDay("Lunedì");
 
     expect(categoryToggle("Bevande").getAttribute("aria-expanded")).toBe("false");
     expect(visibleOption("Tè 1")).toBeNull();
@@ -165,17 +157,11 @@ describe("DietPlan", () => {
 
   it("falls back to the first day when the selected day is no longer in the plan", () => {
     const { rerender } = renderPlan();
-    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "1" } });
+    pickDay("Martedì");
 
-    rerender(
-      <DietPlan
-        plan={{ days: [plan.days[0]] }}
-        multiSelect={new Set()}
-        onMultiSelectChange={() => {}}
-      />,
-    );
+    rerender(<DietPlan plan={{ days: [plan.days[0]] }} />);
 
-    expect(screen.getByLabelText<HTMLSelectElement>("Day").value).toBe("0");
+    expect(screen.getByRole("combobox", { name: "Day" }).textContent).toBe("Lunedì");
     fireEvent.click(categoryToggle("Primi"));
     expect(visibleOption("Pasta 80 g")).toBeTruthy();
   });
@@ -191,109 +177,6 @@ describe("DietPlan", () => {
 
     renderPlan();
 
-    expect(screen.getByLabelText("Giorno")).toBeTruthy();
-  });
-
-  it("shows one switch per category name and keeps it when the day changes", () => {
-    const { onMultiSelectChange } = renderPlan(
-      {
-        days: [
-          {
-            day: "Lunedì",
-            meals: [
-              {
-                meal: "Colazione",
-                categories: [
-                  {
-                    category: "Contorni",
-                    options: [{ name: "Insalata", amount: null, unit: null, position: 0 }],
-                  },
-                ],
-              },
-              {
-                meal: "Pranzo",
-                categories: [
-                  {
-                    category: "Primi",
-                    options: [{ name: "Pasta", amount: 80, unit: "g", position: 0 }],
-                  },
-                  {
-                    category: "Contorni",
-                    options: [{ name: "Verdure", amount: null, unit: null, position: 0 }],
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            day: "Martedì",
-            meals: [
-              {
-                meal: "Cena",
-                categories: [
-                  {
-                    category: "Contorni",
-                    options: [{ name: "Insalata", amount: null, unit: null, position: 0 }],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-      { multiSelect: new Set(["Primi"]) },
-    );
-
-    const options = screen.getByRole("button", { name: en.labels.PLAN_OPTIONS });
-    expect(options.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.queryByRole("heading", { name: en.labels.ALLOW_MULTIPLE_CHOICES })).toBeNull();
-
-    fireEvent.click(options);
-
-    expect(options.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      screen.getByRole("heading", { level: 3, name: en.labels.ALLOW_MULTIPLE_CHOICES }),
-    ).toBeTruthy();
-    const switches = screen.getAllByRole<HTMLInputElement>("switch");
-    expect(switches.map((input) => input.getAttribute("aria-label"))).toEqual([
-      "Multiple, Contorni",
-      "Multiple, Primi",
-    ]);
-    expect(switches[0]?.checked).toBe(false);
-    expect(switches[1]?.checked).toBe(true);
-    expect(switches[1]?.getAttribute("aria-checked")).toBe("true");
-
-    fireEvent.click(switches[0]!);
-    expect(onMultiSelectChange).toHaveBeenCalledWith("Contorni", true);
-
-    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "1" } });
-    expect(options.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getAllByRole("switch")).toHaveLength(2);
-
-    fireEvent.click(options);
-    expect(options.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("switch")).toBeNull();
-  });
-
-  it("names the switch with the visible word in the current locale", () => {
-    setLocale("it");
-
-    renderPlan();
-
-    fireEvent.click(screen.getByRole("button", { name: italian.labels.PLAN_OPTIONS }));
-
-    expect(
-      screen.getByRole("switch", { name: `${italian.labels.MULTIPLE}, Bevande` }),
-    ).toBeTruthy();
-  });
-
-  it("omits the preference section when the plan has no categories", () => {
-    renderPlan({
-      days: [{ day: "Lunedì", meals: [{ meal: "Pranzo", categories: [] }] }],
-    });
-
-    expect(screen.queryByRole("button", { name: en.labels.PLAN_OPTIONS })).toBeNull();
-    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Giorno" })).toBeTruthy();
   });
 });

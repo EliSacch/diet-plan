@@ -7,6 +7,7 @@
   justify-content: flex-end;
   box-sizing: border-box;
   height: var(--day-picker-height);
+  padding: var(--padding-sm) 0;
   background: var(--bg);
 
   @media (max-width: 1024px) {
@@ -32,50 +33,69 @@
   min-width: 240px;
 }
 
-.day-picker-select select {
+.day-picker-select button {
   appearance: none;
   flex: 1;
+  box-sizing: border-box;
+  min-height: 44px;
   font: inherit;
-  color: var(--primary);
-  background: color-mix(in srgb, var(--primary) 6%, var(--black));
-  border: 2px solid var(--primary);
-  border-radius: 12px;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--primary) 55%, transparent);
-  padding: var(--padding-md) calc(var(--padding-md) * 2 + 20px) var(--padding-md) var(--padding-md);
+  color: var(--white);
+  text-align: center;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--white) 45%, transparent);
+  border-radius: 0;
+  padding: var(--padding-sm) calc(var(--padding-sm) + 20px);
   cursor: pointer;
-  transition: box-shadow 150ms ease;
 }
 
-.day-picker-select select:hover,
-.day-picker-select select:focus-visible {
-  box-shadow: 0 0 18px color-mix(in srgb, var(--primary) 75%, transparent);
+.day-picker-select button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
-@media (max-width: 768px) {
-  .day-picker-select select {
-    padding-top: var(--padding-sm);
-    padding-bottom: var(--padding-sm);
+.day-picker-options {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + var(--spacing-xs));
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: var(--padding-xs) 0;
+  background: color-mix(in srgb, rgb(58, 58, 60) 46%, transparent);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 28%);
+  -webkit-backdrop-filter: blur(40px) saturate(1.6);
+  backdrop-filter: blur(40px) saturate(1.6);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .day-picker-options {
+    background: rgb(58, 58, 60);
   }
 }
 
-.day-picker-select select option {
-  color: var(--text);
-  background: var(--black);
+.day-picker-options [role="option"] {
+  padding: var(--padding-sm) calc(var(--padding-sm) + 20px);
+  color: var(--white);
+  text-align: center;
+  cursor: pointer;
+}
+
+.day-picker-options [data-active="true"],
+.day-picker-options [aria-selected="true"] {
+  background: color-mix(in srgb, var(--white) 10%, transparent);
 }
 
 .day-picker-select svg {
   position: absolute;
   top: 50%;
-  right: var(--padding-md);
+  right: 0;
   width: 20px;
   height: 20px;
   color: var(--white);
   transform: translateY(-50%);
   pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .day-picker-select select {
-    transition: none;
-  }
 }

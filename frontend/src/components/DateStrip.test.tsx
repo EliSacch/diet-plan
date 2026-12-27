@@ -8,14 +8,21 @@ import DateStrip from "./DateStrip";
 function renderStrip({
   value = "2026-11-19",
   onChange = vi.fn<(isoDate: string) => void>(),
+  minDate,
   isDateDisabled,
 }: {
   value?: string;
   onChange?: ReturnType<typeof vi.fn<(isoDate: string) => void>>;
+  minDate?: Date;
   isDateDisabled?: (date: Date) => boolean;
 } = {}) {
   const rendered = render(
-    <DateStrip value={value} onChange={onChange} isDateDisabled={isDateDisabled} />,
+    <DateStrip
+      value={value}
+      onChange={onChange}
+      minDate={minDate}
+      isDateDisabled={isDateDisabled}
+    />,
   );
   return { onChange, ...rendered };
 }
@@ -51,7 +58,15 @@ describe("DateStrip", () => {
     expect(screen.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe(
       "Friday, November 20",
     );
-    expect(screen.getByRole("button", { current: "date" }).textContent).toBe("19Thu");
+    expect(screen.getByRole("button", { current: "date" }).textContent).toBe("T19");
+    expect(
+      screen.getByRole("button", { current: "date" }).querySelector(".date-strip-dot"),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Friday, November 20" })
+        .querySelector(".date-strip-dot-empty"),
+    ).toBeTruthy();
     expect(scroll).toHaveBeenCalledWith({
       behavior: "instant",
       inline: "center",
@@ -197,7 +212,7 @@ describe("DateStrip", () => {
     expect(month()).toBe("novembre 2026");
     expect(
       screen.getByRole("button", { pressed: true, name: "lunedì 16 novembre" }).textContent,
-    ).toBe("16lun");
+    ).toBe("L16");
     expect(screen.getByRole("button", { name: "Giorno precedente" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Giorno successivo" })).toBeTruthy();
     expect(days("Giorno")).toHaveLength(31);

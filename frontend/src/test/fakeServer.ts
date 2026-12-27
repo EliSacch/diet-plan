@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 
 import { api } from "../api/client";
+import type { CategoryPreference } from "../types/category-preference";
 import type { CustomOption, CustomOptionInput } from "../types/custom-option";
 import type { DayOptions, DaySlotInput, OptionValues } from "../types/day";
 import type { PlanDocument } from "../types/diet-plan";
@@ -41,6 +42,7 @@ export function createFakeServer({
   let document = plan;
   let uploads = 0;
   let custom = customOptions;
+  const multiSelectByCategory = new Map<string, boolean>();
   const overrides = new Map<string, Saved>();
   const weeklySaves = new Map<string, Saved & { weekday: number }>();
   for (const [weekday, { meals }] of plan.days.entries()) {
@@ -84,7 +86,7 @@ export function createFakeServer({
             choices,
             overridden: override !== undefined,
             needs_review: current.length > 0 && saved?.uploads !== uploads,
-            multi_select: multiSelect,
+            multi_select: multiSelectByCategory.get(category.category) ?? multiSelect,
           };
         }),
       })),
@@ -123,6 +125,11 @@ export function createFakeServer({
     return axiosResponse(found);
   });
   const put = vi.spyOn(api, "put").mockImplementation(async (url, body) => {
+    if (url === "/api/category-preferences") {
+      const preference = body as CategoryPreference;
+      multiSelectByCategory.set(preference.category, preference.multi_select);
+      return axiosResponse(preference);
+    }
     const [, weekday] = /^\/api\/weekly-plan\/(\d)\/slot$/.exec(url) ?? [];
     if (weekday !== undefined) {
       const { meal, category, choices } = body as WeeklySlotInput;

@@ -17,7 +17,7 @@
   min-width: 0;
 
   @media (max-width: 768px) {
-    padding-top: calc(var(--nav-bar-height) + env(safe-area-inset-top) + var(--padding-lg));
+    padding-top: calc(var(--nav-bar-height) + env(safe-area-inset-top) + var(--padding-sm));
     padding-bottom: var(--padding-lg);
   }
 }
