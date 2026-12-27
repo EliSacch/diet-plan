@@ -2,6 +2,8 @@
   position: sticky;
   z-index: 5;
   top: 0;
+  /* Named so the bar stays above the page while a view transition is running. */
+  view-transition-name: site-header;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -88,11 +90,13 @@
      with little content still pushes it to the bottom of the screen. */
   .nav-bar {
     display: contents;
+    view-transition-name: none;
   }
 
   .nav-bar-brand {
     position: fixed;
     z-index: 6;
+    view-transition-name: site-brand;
     top: 0;
     right: 0;
     left: 0;
@@ -108,6 +112,7 @@
     position: sticky;
     z-index: 5;
     bottom: 0;
+    view-transition-name: site-tabs;
     order: 1;
     width: 100%;
     margin-top: auto;
@@ -157,6 +162,31 @@
   body:has(.nav-bar) .toast-viewport {
     bottom: calc(64px + env(safe-area-inset-bottom) + var(--spacing-md));
   }
+}
+
+/* The page snapshot is painted in the view-transition layer, above unnamed chrome. */
+::view-transition-group(site-header) {
+  z-index: 5;
+}
+
+::view-transition-group(site-brand) {
+  z-index: 6;
+}
+
+::view-transition-group(site-tabs) {
+  z-index: 5;
+}
+
+::view-transition-old(site-header),
+::view-transition-old(site-brand),
+::view-transition-old(site-tabs) {
+  display: none;
+}
+
+::view-transition-new(site-header),
+::view-transition-new(site-brand),
+::view-transition-new(site-tabs) {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

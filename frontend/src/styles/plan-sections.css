@@ -36,8 +36,53 @@ html:has(.plan-sections) {
 }
 
 .plan-sections > .loader,
-.plan-sections > [role="alert"] {
+.plan-sections > [role="alert"],
+.day-transition > .loader,
+.day-transition > [role="alert"] {
   align-self: center;
+}
+
+.day-transition {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+/* A later day leaves to the left and the new one arrives from the right. */
+::view-transition-old(.day-exit) {
+  animation: none;
+}
+
+::view-transition-new(.day-enter-forward) {
+  animation: day-enter-forward 160ms ease-out both;
+}
+
+/* An earlier day leaves to the right and the new one arrives from the left. */
+::view-transition-new(.day-enter-back) {
+  animation: day-enter-back 160ms ease-out both;
+}
+
+@keyframes day-enter-forward {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes day-enter-back {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(.day-exit),
+  ::view-transition-new(.day-enter-forward),
+  ::view-transition-new(.day-enter-back) {
+    animation: none;
+  }
 }
 
 .plan-sections-meal {

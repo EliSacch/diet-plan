@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import PageLayout from "../layouts/PageLayout";
 
 import DayPicker from "../components/DayPicker";
+import DayTransition from "../components/DayTransition";
 import EditablePlanSlots from "../components/EditablePlanSlots";
 import InactiveChoices from "../components/InactiveChoices";
 import Loader from "../components/Loader";
@@ -56,7 +57,9 @@ export default function WeeklyPlan() {
           onChange={(index) => setSearchParams({ weekday: String(index) })}
         />
         <p className="plan-sections-note">{t("WEEKLY_PLAN_HINT")}</p>
-        <WeekdaySlots key={weekday} weekday={weekday} />
+        <DayTransition value={weekday}>
+          <WeekdaySlots key={weekday} weekday={weekday} />
+        </DayTransition>
         <InactiveChoices />
       </div>
     );

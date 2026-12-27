@@ -14,6 +14,7 @@ import {
 } from "../utils/date";
 
 import DateStrip from "../components/DateStrip";
+import DayTransition from "../components/DayTransition";
 import EditablePlanSlots from "../components/EditablePlanSlots";
 import Loader from "../components/Loader";
 import NoDietPlan from "../components/NoDietPlan";
@@ -91,7 +92,9 @@ export default function Home() {
           minDate={minDate}
           isDateDisabled={(candidate) => weekdayIndex(candidate) >= dayCount}
         />
-        <DaySlots key={selectedDate} date={selectedDate} />
+        <DayTransition value={selectedDate}>
+          <DaySlots key={selectedDate} date={selectedDate} />
+        </DayTransition>
       </div>
     );
   }
