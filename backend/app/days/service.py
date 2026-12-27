@@ -1,29 +1,24 @@
 from collections.abc import Sequence
 from datetime import UTC, date, datetime
-from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import AppError
 from app.days.slots import (
     SavedChoices,
-    Slot,
     add_dropped_categories,
     build_options,
     no_plan_day_error,
     not_in_plan_error,
     offered_values,
     option_values,
-    plan_slots,
     slots_in,
     wait_for_other_saves,
 )
 from app.diet.service import active_plan_day
 from app.models.day import DayOverride
 from app.schemas.day import (
-    Day,
-    DayChoice,
     DayOptions,
     DaySlot,
     OptionValues,
@@ -66,66 +61,6 @@ def get_day_options(db: Session, user_id: int, target_date: date) -> DayOptions:
         overridden=set(overrides),
         uploaded_at=None if before_upload else active.uploaded_at,
     )
-
-
-def get_day(db: Session, user_id: int, target_date: date) -> Day:
-    return Day(
-        date=target_date,
-        choices=[
-            DayChoice(meal=saved.meal, category=saved.category, **choice)
-            for saved in _day_overrides(db, user_id, target_date)
-            for choice in saved.choices
-        ],
-    )
-
-
-def save_day(
-    db: Session,
-    user_id: int,
-    target_date: date,
-    choices: list[DayChoice],
-) -> Day:
-    try:
-        wait_for_other_saves(db, user_id)
-        allowed = plan_slots(db, user_id, target_date.weekday()) | _saved_slots(
-            db, user_id, target_date
-        )
-
-        picked: dict[Slot, list[dict[str, Any]]] = {}
-        for index, choice in enumerate(choices):
-            if (choice.meal, choice.category) not in allowed:
-                raise AppError(
-                    422,
-                    "validation_error",
-                    f"choices.{index}: not a meal and category of the active diet plan",
-                )
-            picked.setdefault((choice.meal, choice.category), []).append(
-                choice.model_dump(include={"name", "amount", "unit"})
-            )
-
-        db.execute(
-            delete(DayOverride).where(
-                DayOverride.user_id == user_id,
-                DayOverride.date == target_date,
-            )
-        )
-        now = datetime.now(UTC)
-        db.add_all(
-            DayOverride(
-                user_id=user_id,
-                date=target_date,
-                meal=meal,
-                category=category,
-                choices=values,
-                updated_at=now,
-            )
-            for (meal, category), values in picked.items()
-        )
-        db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    return get_day(db, user_id, target_date)
 
 
 def save_day_slot(
@@ -216,16 +151,6 @@ def _same_choices(first: list[OptionValues], second: list[OptionValues]) -> bool
     return {option_values(choice) for choice in first} == {
         option_values(choice) for choice in second
     }
-
-
-def _saved_slots(db: Session, user_id: int, target_date: date) -> set[Slot]:
-    saved = db.execute(
-        select(DayOverride.meal, DayOverride.category).where(
-            DayOverride.user_id == user_id,
-            DayOverride.date == target_date,
-        )
-    ).all()
-    return {(meal, category) for meal, category in saved}
 
 
 def _day_overrides(
