@@ -35,46 +35,6 @@ def _problem_response(status: int, code: str, detail: str, description: str) -> 
 
 
 @router.post(
-    "/diet-plans",
-    response_model=PlanDocument,
-    status_code=201,
-    responses={
-        413: _problem_response(
-            413,
-            "PAYLOAD_TOO_LARGE",
-            BODY_TOO_LARGE_DETAIL,
-            "The request body is larger than 1 MB.",
-        ),
-        429: _problem_response(
-            429,
-            "RATE_LIMITED",
-            RATE_LIMIT_DETAIL,
-            "This user has replaced a plan more than 3 times in the last hour.",
-        ),
-    },
-)
-def create_diet_plan(
-    document: PlanDocument,
-    user: CurrentUser,
-    db: DbSession,
-    background_tasks: BackgroundTasks,
-) -> PlanDocument:
-    """Replace the active diet plan.
-
-    A document can contain at most 2,000 options. More than that returns 422
-    with code VALIDATION_ERROR.
-    The body can be at most 1 MB. A larger body returns 413 with code
-    PAYLOAD_TOO_LARGE.
-    Each user can replace a plan at most 3 times per hour. The next request
-    returns 429 with code RATE_LIMITED.
-    """
-    diet_plan_posts.check(user.id)
-    stored = replace_active_plan(db, user.id, document)
-    background_tasks.add_task(purge_replaced_plans, user.id)
-    return stored
-
-
-@router.post(
     "/diet-plans/upload",
     response_model=PlanDocument,
     status_code=201,

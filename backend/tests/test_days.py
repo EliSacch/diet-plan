@@ -11,7 +11,12 @@ from app.models.custom_option import CustomOption
 from app.models.day import DayOverride
 from app.models.diet import DietOption, DietPlan
 from app.models.user import User
-from tests.test_diet_plans import replacement_document, sample_document, sign_in
+from tests.test_diet_plans import (
+    install_plan,
+    replacement_document,
+    sample_document,
+    sign_in,
+)
 
 MONDAY = date(2026, 11, 16)
 TUESDAY = date(2026, 11, 17)
@@ -177,7 +182,7 @@ def _custom_option(
 
 def _signed_in_user(client: TestClient, database: Session) -> User:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
     return database.scalars(select(User).where(User.email == "ada@example.com")).one()
 
 
@@ -185,7 +190,7 @@ def test_options_return_the_matching_weekday_from_the_active_plan(
     client: TestClient,
 ) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
     monday = client.get(_options_url(MONDAY))
     tuesday = client.get(_options_url(TUESDAY))
@@ -200,10 +205,8 @@ def test_options_return_the_matching_weekday_from_the_active_plan(
 
 def test_options_follow_the_newly_active_plan(client: TestClient) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
-    assert (
-        client.post("/api/diet-plans", json=replacement_document()).status_code == 201
-    )
+    install_plan(client, sample_document())
+    install_plan(client, replacement_document())
 
     response = client.get(_options_url(MONDAY))
 
@@ -250,7 +253,7 @@ def test_options_for_a_weekday_missing_from_the_plan_are_not_found(
     client: TestClient,
 ) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
     response = client.get(_options_url(WEDNESDAY))
 
@@ -497,7 +500,7 @@ RICE = {**PASTA, "name": "Riso", "amount": 70}
 
 def _signed_in_with_plan(client: TestClient) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
 
 def _save_slots(
@@ -701,9 +704,7 @@ def test_a_saved_category_can_be_changed_after_the_plan_drops_it(
 ) -> None:
     _signed_in_with_plan(client)
     assert client.put(_slot_url(MONDAY), json=_slot(PASTA)).status_code == 200
-    assert (
-        client.post("/api/diet-plans", json=replacement_document()).status_code == 201
-    )
+    install_plan(client, replacement_document())
 
     edited = client.put(_slot_url(MONDAY), json=_slot({**PASTA, "amount": 90}))
 

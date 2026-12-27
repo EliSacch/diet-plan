@@ -12,7 +12,7 @@ from app.models.day import DayOverride, WeeklyDefault
 from app.models.user import User
 from app.weekly_plan import service
 from tests.test_days import _category
-from tests.test_diet_plans import sample_document, sign_in
+from tests.test_diet_plans import install_plan, sample_document, sign_in
 
 DEC_28 = date(2026, 12, 28)
 JAN_4 = date(2027, 1, 4)
@@ -34,7 +34,7 @@ type SaveWeekly = Callable[..., None]
 @pytest.fixture(autouse=True)
 def _plan(client: TestClient) -> None:
     sign_in(client)
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
 
 @pytest.fixture

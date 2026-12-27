@@ -5,22 +5,28 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.body_limit import BodySizeLimitMiddleware
 from app.core.exceptions import AppError
+from app.db.session import get_db
 from app.diet.extract import extract
 from app.diet.limits import MAX_BODY_BYTES, MAX_OPTIONS_PER_CATEGORY, POSTS_PER_HOUR
 from app.diet.plugins.progeo import ProgeoExtractor, _Line, _PlanBuilder, _wrapped_name
-from app.diet.service import _as_utc, purge_replaced_plans
+from app.diet.service import _as_utc, purge_replaced_plans, replace_active_plan
+from app.main import app
 from app.models.diet import DietOption, DietPlan
 from app.models.user import User
-from app.schemas.diet_plan import PlanDocument
+from app.schemas.diet_plan import ActiveDietPlan, PlanDocument
+
+UPLOAD_URL = "/api/diet-plans/upload"
 
 
 def assert_active_without_file(
@@ -42,6 +48,21 @@ def sign_in(client: TestClient) -> None:
         follow_redirects=False,
     )
     assert response.status_code == 302
+
+
+def install_plan(client: TestClient, document: dict[str, object]) -> ActiveDietPlan:
+    """Make a document the signed-in user's active plan.
+
+    This does what an upload does after the file is read, without the file and
+    without counting toward the hourly limit.
+    """
+    user_id = client.get("/api/profile").json()["id"]
+    database = next(app.dependency_overrides[get_db]())
+    stored = replace_active_plan(
+        database, user_id, PlanDocument.model_validate(document)
+    )
+    purge_replaced_plans(user_id)
+    return stored
 
 
 def sample_document() -> dict[str, object]:
@@ -151,16 +172,14 @@ def replacement_document() -> dict[str, object]:
     }
 
 
-def test_post_stores_the_document_and_get_returns_it(
+def test_a_new_plan_is_stored_and_get_returns_it(
     client: TestClient, database: Session
 ) -> None:
     sign_in(client)
     payload = sample_document()
 
-    created = client.post("/api/diet-plans", json=payload)
+    install_plan(client, payload)
 
-    assert created.status_code == 201
-    assert created.json() == payload
     stored = PlanDocument.model_validate(payload).model_dump()
     plans = database.scalars(select(DietPlan)).all()
     assert len(plans) == 1
@@ -200,7 +219,7 @@ def test_options_store_the_position_of_their_day(
 ) -> None:
     sign_in(client)
 
-    assert client.post("/api/diet-plans", json=sample_document()).status_code == 201
+    install_plan(client, sample_document())
 
     rows = database.execute(
         select(DietOption.day_index, DietOption.day).order_by(DietOption.id)
@@ -220,14 +239,10 @@ def test_days_with_the_same_name_share_a_position(
     monday, tuesday = sample_document()["days"]  # type: ignore[misc]
     monday_dinner = {**tuesday, "day": "Lunedì"}
 
-    created = client.post(
-        "/api/diet-plans", json={"days": [monday, monday_dinner, tuesday]}
-    )
+    stored = install_plan(client, {"days": [monday, monday_dinner, tuesday]})
 
-    assert created.status_code == 201
-    days = created.json()["days"]
-    assert [day["day"] for day in days] == ["Lunedì", "Martedì"]
-    assert [meal["meal"] for meal in days[0]["meals"]] == [
+    assert [day.day for day in stored.days] == ["Lunedì", "Martedì"]
+    assert [meal.meal for meal in stored.days[0].meals] == [
         "Colazione",
         "Pranzo",
         "Cena",
@@ -238,17 +253,14 @@ def test_days_with_the_same_name_share_a_position(
     assert {tuple(row) for row in positions} == {(0, "Lunedì"), (1, "Martedì")}
 
 
-def test_second_post_leaves_one_active_plan(
+def test_a_second_plan_leaves_one_active_plan(
     client: TestClient, database: Session
 ) -> None:
     sign_in(client)
-    first = client.post("/api/diet-plans", json=sample_document())
-    assert first.status_code == 201
+    install_plan(client, sample_document())
 
-    second = client.post("/api/diet-plans", json=replacement_document())
+    install_plan(client, replacement_document())
 
-    assert second.status_code == 201
-    assert second.json() == replacement_document()
     database.expire_all()
     plans = database.scalars(select(DietPlan).order_by(DietPlan.id)).all()
     assert [plan.is_active for plan in plans] == [False, True]
@@ -262,14 +274,14 @@ def test_failed_replace_keeps_the_previous_plan(
 ) -> None:
     sign_in(client)
     payload = sample_document()
-    assert client.post("/api/diet-plans", json=payload).status_code == 201
+    install_plan(client, payload)
 
     def fail_commit(self: Session) -> None:
         raise RuntimeError("commit failed")
 
     monkeypatch.setattr(Session, "commit", fail_commit)
     with pytest.raises(RuntimeError, match="commit failed"):
-        client.post("/api/diet-plans", json=replacement_document())
+        install_plan(client, replacement_document())
 
     database.expire_all()
     plans = database.scalars(select(DietPlan).order_by(DietPlan.id)).all()
@@ -296,14 +308,27 @@ def test_get_active_without_a_plan_is_not_found(client: TestClient) -> None:
     assert response.json()["code"] == "NOT_FOUND"
 
 
-def test_diet_plan_routes_require_a_session(client: TestClient) -> None:
-    created = client.post("/api/diet-plans", json=sample_document())
+def test_diet_plan_routes_require_a_session(
+    client: TestClient, database: Session
+) -> None:
+    uploaded = _upload(client, _plan_pdf("Tè"))
     active = client.get("/api/diet-plans/active")
 
-    assert created.status_code == 401
-    assert created.json()["code"] == "UNAUTHORIZED"
+    assert uploaded.status_code == 401
+    assert uploaded.json()["code"] == "UNAUTHORIZED"
     assert active.status_code == 401
     assert active.json()["code"] == "UNAUTHORIZED"
+    assert database.scalars(select(DietPlan)).all() == []
+
+
+def test_the_json_route_is_gone(client: TestClient) -> None:
+    sign_in(client)
+
+    response = client.post("/api/diet-plans", json=sample_document())
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "NOT_FOUND"
+    assert client.get("/api/diet-plans/active").status_code == 404
 
 
 def test_partial_unique_index_allows_one_active_plan_per_user(
@@ -400,10 +425,7 @@ def many_options(count: int) -> dict[str, object]:
     return {"days": days}
 
 
-def test_plan_document_rejects_values_outside_the_limits(
-    client: TestClient, database: Session
-) -> None:
-    sign_in(client)
+def test_plan_document_rejects_values_outside_the_limits() -> None:
     long_name = one_option("n" * 301)
     zero_amount = one_option("Tè", amount=0)
     too_many = many_options(2_001)
@@ -436,34 +458,29 @@ def test_plan_document_rejects_values_outside_the_limits(
     }
 
     for payload in (long_name, zero_amount, too_many, too_many_in_one_category):
-        response = client.post("/api/diet-plans", json=payload)
-        assert response.status_code == 422
-        assert response.json()["code"] == "VALIDATION_ERROR"
+        with pytest.raises(ValidationError):
+            PlanDocument.model_validate(payload)
 
-    assert database.scalars(select(DietPlan)).all() == []
+    PlanDocument.model_validate(many_options(2_000))
 
 
 def test_plan_document_accepts_a_category_longer_than_the_old_cap(
     client: TestClient, database: Session
 ) -> None:
     sign_in(client)
-    created = client.post("/api/diet-plans", json=many_options(151))
 
-    assert created.status_code == 201
-    options = created.json()["days"][0]["meals"][0]["categories"][0]["options"]
+    stored = install_plan(client, many_options(151))
+
+    options = stored.days[0].meals[0].categories[0].options
     assert len(options) == 151
-    assert options[0]["name"] == "Food 0-0"
-    assert options[-1]["position"] == 150
+    assert options[0].name == "Food 0-0"
+    assert options[-1].position == 150
     database.expire_all()
     assert len(database.scalars(select(DietOption)).all()) == 151
 
 
-def test_post_body_over_one_megabyte_is_rejected(client: TestClient) -> None:
-    response = client.post(
-        "/api/diet-plans",
-        content=b"x" * (MAX_BODY_BYTES + 1),
-        headers={"content-type": "application/json"},
-    )
+def test_upload_body_over_one_megabyte_is_rejected(client: TestClient) -> None:
+    response = _upload(client, b"x" * (MAX_BODY_BYTES + 1))
 
     assert response.status_code == 413
     assert response.headers["content-type"].startswith("application/problem+json")
@@ -558,18 +575,17 @@ def test_replay_reads_the_original_stream_after_the_body() -> None:
     asyncio.run(exercise())
 
 
-def test_post_past_the_hourly_limit_is_rate_limited(
+def test_upload_past_the_hourly_limit_is_rate_limited(
     client: TestClient,
     database: Session,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     sign_in(client)
     for index in range(POSTS_PER_HOUR):
-        created = client.post("/api/diet-plans", json=one_option(f"Item {index}"))
-        assert created.status_code == 201
+        assert _upload(client, _plan_pdf(f"Item {index}")).status_code == 201
 
     with caplog.at_level("WARNING", logger="app.security"):
-        rejected = client.post("/api/diet-plans", json=one_option("Over the limit"))
+        rejected = _upload(client, _plan_pdf("Over the limit"))
 
     assert rejected.status_code == 429
     assert rejected.json()["code"] == "RATE_LIMITED"
@@ -580,7 +596,7 @@ def test_post_past_the_hourly_limit_is_rate_limited(
         "security_event=app_error" in record.getMessage()
         and "code=RATE_LIMITED" in record.getMessage()
         and "user_id=" in record.getMessage()
-        and "path=/api/diet-plans" in record.getMessage()
+        and f"path={UPLOAD_URL}" in record.getMessage()
         for record in caplog.records
     )
     active = client.get("/api/diet-plans/active")
@@ -600,8 +616,7 @@ def test_purge_keeps_the_previous_plan_and_clears_older_options(
     monkeypatch.setattr("app.diet.rate_limit.POSTS_PER_HOUR", 4)
     sign_in(client)
     for index in range(4):
-        created = client.post("/api/diet-plans", json=one_option(f"Plan {index}"))
-        assert created.status_code == 201
+        assert _upload(client, _plan_pdf(f"Plan {index}")).status_code == 201
 
     database.expire_all()
     plans = database.scalars(select(DietPlan).order_by(DietPlan.id)).all()
@@ -684,7 +699,7 @@ def test_upload_reads_the_september_plan(client: TestClient, database: Session) 
 
     with pdf.open("rb") as handle:
         uploaded = client.post(
-            "/api/diet-plans/upload",
+            UPLOAD_URL,
             files={"file": (pdf.name, handle, "application/pdf")},
         )
 
@@ -748,6 +763,24 @@ _GREEN = (0.0, 0.502, 0.0)
 _BLACK = (0.0, 0.0, 0.0)
 
 
+def _plan_pdf(name: str) -> bytes:
+    """A readable diet plan with one option."""
+    return _pdf(
+        [
+            ("Piano alimentare - Lunedì", 180, 80, _BLUE),
+            ("COLAZIONE", 120, 160, _WHITE),
+            ("Bevande", 100, 190, _GREEN),
+            (name, 40, 220, _BLACK),
+        ]
+    )
+
+
+def _upload(client: TestClient, payload: bytes) -> httpx.Response:
+    return client.post(
+        UPLOAD_URL, files={"file": ("plan.pdf", payload, "application/pdf")}
+    )
+
+
 def test_extract_requires_a_registered_extractor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -764,11 +797,10 @@ def test_upload_rejects_a_file_that_is_not_a_pdf(
     client: TestClient, database: Session
 ) -> None:
     sign_in(client)
-    created = client.post("/api/diet-plans", json=sample_document())
-    assert created.status_code == 201
+    install_plan(client, sample_document())
 
     rejected = client.post(
-        "/api/diet-plans/upload",
+        UPLOAD_URL,
         files={"file": ("notes.txt", b"not a pdf", "text/plain")},
     )
 
@@ -786,14 +818,9 @@ def test_upload_rejects_a_pdf_that_is_not_a_diet_plan(
     client: TestClient, database: Session
 ) -> None:
     sign_in(client)
-    created = client.post("/api/diet-plans", json=sample_document())
-    assert created.status_code == 201
-    payload = _pdf([("Hello", 72, 72, _BLACK)])
+    install_plan(client, sample_document())
 
-    rejected = client.post(
-        "/api/diet-plans/upload",
-        files={"file": ("empty.pdf", payload, "application/pdf")},
-    )
+    rejected = _upload(client, _pdf([("Hello", 72, 72, _BLACK)]))
 
     assert rejected.status_code == 422
     assert rejected.json()["code"] == "VALIDATION_ERROR"
@@ -811,16 +838,12 @@ def test_failed_uploads_count_toward_the_hourly_limit(
 ) -> None:
     monkeypatch.setattr("app.diet.rate_limit.POSTS_PER_HOUR", 2)
     sign_in(client)
-    payload = _pdf([("Hello", 72, 72, _BLACK)])
+    unreadable = _pdf([("Hello", 72, 72, _BLACK)])
 
     for _ in range(2):
-        rejected = client.post(
-            "/api/diet-plans/upload",
-            files={"file": ("empty.pdf", payload, "application/pdf")},
-        )
-        assert rejected.status_code == 422
+        assert _upload(client, unreadable).status_code == 422
 
-    limited = client.post("/api/diet-plans", json=one_option("Should not store"))
+    limited = _upload(client, _plan_pdf("Should not store"))
 
     assert limited.status_code == 429
     assert limited.json()["code"] == "RATE_LIMITED"
@@ -905,11 +928,13 @@ def test_wrapped_name_rejects_an_amount_outside_the_two_lines() -> None:
     assert _wrapped_name(lines, 0) is None
 
 
-def test_openapi_documents_the_post_limits(client: TestClient) -> None:
+def test_openapi_documents_the_upload_limits(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
-    operation = schema["paths"]["/api/diet-plans"]["post"]
+    operation = schema["paths"][UPLOAD_URL]["post"]
 
-    assert "2,000" in operation["description"]
+    assert "/api/diet-plans" not in schema["paths"]
+    assert "1 MB" in operation["description"]
+    assert "3 times per hour" in operation["description"]
     for status, code in (("413", "PAYLOAD_TOO_LARGE"), ("429", "RATE_LIMITED")):
         example = operation["responses"][status]["content"]["application/problem+json"][
             "example"
