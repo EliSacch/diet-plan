@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { dietPlanErrorMessage } from "../hooks/useActiveDietPlan";
 import { useCustomOptionActions } from "../hooks/useCustomOptionActions";
@@ -41,6 +41,12 @@ export default function EditablePlanSlots({
   const { addCustomOption, removeCustomOption } = useCustomOptionActions();
   const showToast = useToast();
   const [selected, setSelected] = useState<SelectedSlot | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const selectedRef = useRef(selected);
+
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
 
   // Awaited instead of using the callbacks of mutate, which don't run if the user has moved to
   // another day by then. A failed save must always be reported.
@@ -48,7 +54,9 @@ export default function EditablePlanSlots({
     try {
       await request;
       showToast({ message: savedMessage });
-      setSelected((current) => (current === slot ? null : current));
+      if (selectedRef.current === slot) {
+        setDrawerOpen(false);
+      }
     } catch (error) {
       showToast({ message: dietPlanErrorMessage(error), variant: "error" });
     }
@@ -69,7 +77,13 @@ export default function EditablePlanSlots({
     content = (
       <>
         {empty ? emptyNote : null}
-        <PlanSlots meals={meals} onSelect={(meal, category) => setSelected({ meal, category })} />
+        <PlanSlots
+          meals={meals}
+          onSelect={(meal, category) => {
+            setSelected({ meal, category });
+            setDrawerOpen(true);
+          }}
+        />
       </>
     );
   }
@@ -85,6 +99,7 @@ export default function EditablePlanSlots({
       {content}
       {selected !== null && category !== undefined ? (
         <CategorySelectDrawer
+          open={drawerOpen}
           meal={selected.meal}
           category={category}
           scope={scope}
@@ -95,7 +110,8 @@ export default function EditablePlanSlots({
           }
           onAddCustomOption={addCustomOption}
           onDeleteCustomOption={removeCustomOption}
-          onClose={() => setSelected(null)}
+          onClose={() => setDrawerOpen(false)}
+          onClosed={() => setSelected(null)}
         />
       ) : null}
     </>

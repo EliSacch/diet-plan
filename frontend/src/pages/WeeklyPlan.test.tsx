@@ -63,18 +63,11 @@ function renderAt(path: string) {
   }
   const view = render(
     <MemoryRouter initialEntries={[path]}>
+      <NavBar />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/weekly-plan" element={<WeeklyPlan />} />
-        <Route
-          path="/upload"
-          element={
-            <>
-              <NavBar />
-              <UploadDietPlan />
-            </>
-          }
-        />
+        <Route path="/upload" element={<UploadDietPlan />} />
       </Routes>
       <CurrentUrl />
     </MemoryRouter>,

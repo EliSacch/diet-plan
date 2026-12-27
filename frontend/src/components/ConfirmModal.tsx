@@ -47,10 +47,40 @@ export default function ConfirmModal({
   useEffect(() => {
     const dialog = dialogRef.current as HTMLDialogElement;
     if (open) {
-      dialog.showModal();
-    } else {
-      dialog.close();
+      delete dialog.dataset.closing;
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      return;
     }
+    if (!dialog.open) {
+      return;
+    }
+
+    // Stay open until the exit animation finishes. With no animation, close now.
+    dialog.dataset.closing = "";
+    const animations =
+      typeof dialog.getAnimations === "function" ? dialog.getAnimations({ subtree: true }) : [];
+    if (animations.length === 0) {
+      delete dialog.dataset.closing;
+      dialog.close();
+      return;
+    }
+
+    let cancelled = false;
+    const finishClose = () => {
+      if (cancelled || dialog.dataset.closing === undefined) {
+        return;
+      }
+      delete dialog.dataset.closing;
+      dialog.close();
+    };
+    void Promise.all(animations.map((animation) => animation.finished))
+      .then(finishClose)
+      .catch(finishClose);
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   function handleCancel(event: SyntheticEvent<HTMLDialogElement>) {

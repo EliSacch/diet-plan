@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setLocale } from "../i18n";
@@ -213,5 +213,71 @@ describe("Drawer", () => {
     renderDrawer();
 
     expect(screen.getByRole("button", { name: italian.labels.CLOSE })).toBeTruthy();
+  });
+
+  it("stays open until the exit animation finishes", async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { rerender } = renderDrawer();
+    const backdrop = document.querySelector(".drawer-backdrop") as HTMLElement;
+    backdrop.getAnimations = () => [{ finished } as Animation];
+
+    rerender(
+      <Drawer open={false} title="Details" onClose={vi.fn()}>
+        <p>Drawer content</p>
+      </Drawer>,
+    );
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(backdrop.classList.contains("drawer-closing")).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("keeps the drawer open when it opens again before the exit finishes", async () => {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const { rerender } = renderDrawer();
+    const backdrop = document.querySelector(".drawer-backdrop") as HTMLElement;
+    backdrop.getAnimations = () => [{ finished } as Animation];
+
+    rerender(
+      <Drawer open={false} title="Details" onClose={vi.fn()}>
+        <p>Drawer content</p>
+      </Drawer>,
+    );
+    rerender(
+      <Drawer open title="Details" onClose={vi.fn()}>
+        <p>Drawer content</p>
+      </Drawer>,
+    );
+    finish();
+    await finished;
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.querySelector(".drawer-backdrop")?.classList.contains("drawer-closing")).toBe(
+      false,
+    );
+  });
+
+  it("closes when the exit animation is cancelled", async () => {
+    const finished = Promise.reject(new Error("cancelled"));
+    const { rerender } = renderDrawer();
+    const backdrop = document.querySelector(".drawer-backdrop") as HTMLElement;
+    backdrop.getAnimations = () => [{ finished } as Animation];
+
+    rerender(
+      <Drawer open={false} title="Details" onClose={vi.fn()}>
+        <p>Drawer content</p>
+      </Drawer>,
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
